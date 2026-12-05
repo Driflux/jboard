@@ -33,7 +33,7 @@ INLINE_MARKER = "<!-- jboard-review-inline -->"
 HERE = Path(__file__).resolve().parent
 SCHEMA = json.loads((HERE / "schema.json").read_text(encoding="utf-8"))
 OPENAI_URL = "https://api.openai.com/v1/responses"
-DEFAULT_MODEL = "codex-6.2-sol"
+DEFAULT_MODEL = "gpt-6.2-sol"
 DEFAULT_EFFORT = "medium"
 MAX_OUTPUT_TOKENS = 16000
 OPENAI_TIMEOUT_SECONDS = 300

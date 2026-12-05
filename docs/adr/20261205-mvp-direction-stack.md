@@ -101,7 +101,7 @@ PR 리뷰 아키텍처와 브랜치 전략을 정했다.
 | 고정 코멘트 하단에 head 커밋, 모델, 입력·캐시·출력 토큰 | PR별 리뷰 비용 추적 |
 | 파일: `.github/review/{review.py, prompt.md, schema.json, tests/}`, `.github/workflows/review.yml`, `REVIEW.md`. PR 4개(score → workflow → codex → automerge) | 프롬프트 변경 이력을 코드와 분리해 남김 |
 
-(unverified) 모델 ID `codex-6.2-sol`은 사용자가 지정한 값이며 API에서 확인하지 않았다.
+기본 모델 ID는 OpenAI 공식 모델 문서의 `gpt-6.2-sol`로 정정했다. 위 표의 `codex-6.2-sol`은 API에 없는 이름이다.
 
 ## Follow-up (2026-12-06, #9 Codex 연결)
 

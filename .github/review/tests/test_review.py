@@ -303,7 +303,7 @@ class RunReviewTest(unittest.TestCase):
         url, headers, body, _ = calls[0]
         self.assertEqual(url, "https://api.openai.com/v1/responses")
         self.assertEqual(headers["Authorization"], "Bearer secret")
-        self.assertEqual(body["model"], "codex-6.2-sol")
+        self.assertEqual(body["model"], "gpt-6.2-sol")
         self.assertEqual(body["reasoning"], {"effort": "medium"})
         self.assertTrue(body["text"]["format"]["strict"])
         self.assertIs(body["text"]["format"]["schema"], SCHEMA)
@@ -317,7 +317,7 @@ class RunReviewTest(unittest.TestCase):
     def test_empty_env_values_fall_back_to_defaults(self):
         result, calls = self.run_with(completed(review()), env={**self.env, "PR_REVIEW_MODEL": "", "PR_REVIEW_EFFORT": ""})
         self.assertEqual(calls[0][2]["reasoning"]["effort"], "medium")
-        self.assertEqual(result["model"], "codex-6.2-sol")
+        self.assertEqual(result["model"], "gpt-6.2-sol")
 
     def test_failures_are_unreviewable(self):
         cases = {
