@@ -1,0 +1,31 @@
+name: 장애·운영
+description: 장애 기록과 운영 이슈
+labels: ["type:incident"]
+body:
+  - type: input
+    id: started-at
+    attributes:
+      label: 발생 시각
+      description: KST 기준
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 영향
+      description: 무엇이 얼마 동안 안 됐나요? 영향받은 사용자나 출처 수
+    validations:
+      required: true
+  - type: textarea
+    id: timeline
+    attributes:
+      label: 타임라인
+      description: 감지, 대응, 복구 시각 순서대로
+  - type: textarea
+    id: cause
+    attributes:
+      label: 원인
+  - type: textarea
+    id: prevention
+    attributes:
+      label: 재발 방지

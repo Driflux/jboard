@@ -1,0 +1,28 @@
+name: 기능
+description: 새 기능이나 개선
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 목표
+      description: 이 작업이 끝나면 무엇이 가능해지나요?
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 범위
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: 범위 밖
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 기준
+      description: 확인할 수 있는 조건으로 적어 주세요.
+    validations:
+      required: true
