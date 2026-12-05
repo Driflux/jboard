@@ -1,4 +1,5 @@
 import argparse
+import base64
 import json
 import os
 import re
@@ -6,6 +7,7 @@ import sys
 import urllib.parse
 import urllib.request
 from fnmatch import fnmatchcase
+from pathlib import Path
 
 GRADE_SIGNAL = {"low": "green", "medium": "orange", "high": "red"}
 RAISE_SIGNAL = {"none": "green", "medium": "orange", "high": "red"}
@@ -23,13 +25,20 @@ STATE_STATUS = {
     "unreviewable": ("failure", "리뷰 불가"),
     "reviewed": ("success", "관리자 검토 완료"),
 }
-NO_FINDINGS = {
-    "intent": {"signal": "green", "note": ""},
-    "architecture": {"signal": "green", "note": ""},
-    "tests": {"signal": "green", "note": ""},
-    "findings": [],
-    "risk_raise": {"grade": "none", "reason": ""},
-}
+ASSESSMENTS = (("intent", "의도"), ("architecture", "아키텍처"), ("tests", "테스트"))
+SEVERITIES = ("blocking", "suggestion", "minor")
+INLINE_MARKER = "<!-- jboard-review-inline -->"
+
+HERE = Path(__file__).resolve().parent
+SCHEMA = json.loads((HERE / "schema.json").read_text(encoding="utf-8"))
+OPENAI_URL = "https://api.openai.com/v1/responses"
+DEFAULT_MODEL = "codex-6.2-sol"
+DEFAULT_EFFORT = "medium"
+MAX_OUTPUT_TOKENS = 16000
+OPENAI_TIMEOUT_SECONDS = 300
+INPUT_LIMIT_BYTES = 100_000
+JSON_TYPES = {"object": dict, "array": list, "string": str, "integer": int, "null": type(None)}
+HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 REVIEWED_LABEL = "reviewed"
 STATE_LABELS = {"needs-review", "unreviewable"}
@@ -120,6 +129,162 @@ def score(files):
     return {"score": value, "grade": grade, "reasons": reasons}
 
 
+class Unreviewable(Exception):
+    pass
+
+
+def conforms(value, schema):
+    types = schema["type"] if isinstance(schema["type"], list) else [schema["type"]]
+    if not any(isinstance(value, JSON_TYPES[t]) and not isinstance(value, bool) for t in types):
+        return False
+    if "enum" in schema and value not in schema["enum"]:
+        return False
+    if isinstance(value, dict):
+        properties = schema["properties"]
+        return set(value) == set(properties) and all(conforms(value[k], properties[k]) for k in properties)
+    if isinstance(value, list):
+        return all(conforms(item, schema["items"]) for item in value)
+    return True
+
+
+def size(text):
+    return len(text.encode())
+
+
+def section(title, text):
+    return f"## {title}\n\n{text.strip()}"
+
+
+def build_input(prompt, rules, risk, pr, files, limit=INPUT_LIMIT_BYTES):
+    reasons = "\n".join(f"- +{points} {text}" for points, text in risk["reasons"]) or "- 변경 없음"
+    parts = [
+        section("리뷰 규칙 (REVIEW.md)", rules),
+        section("위험 점수", f"{risk['score']}/100 ({risk['grade'].upper()})\n\n{reasons}"),
+        section("PR", f"제목: {pr['title']}\n\n{pr.get('body') or '(본문 없음)'}"),
+    ]
+    used = size(prompt) + sum(size(part) for part in parts)
+    if used > limit:
+        raise Unreviewable(f"입력 한도 초과: diff 없이 {used}바이트 (한도 {limit})")
+    diffs, truncated = [], []
+    for file in files:
+        diff = f"### {file['filename']}\n\n````diff\n{file.get('patch', '')}\n````"
+        if used + size(diff) <= limit:
+            diffs.append(diff)
+            used += size(diff)
+        else:
+            truncated.append(file["filename"])
+    parts.append(section("diff", "\n\n".join(diffs) or "(diff 없음)"))
+    if truncated:
+        parts.append(section("한도 초과로 잘린 파일", "\n".join(f"- {path}" for path in truncated)))
+    messages = [
+        {"role": "developer", "content": prompt},
+        {"role": "user", "content": "\n\n".join(parts)},
+    ]
+    return messages, truncated
+
+
+def request_body(messages, model, effort):
+    return {
+        "model": model,
+        "input": messages,
+        "reasoning": {"effort": effort},
+        "max_output_tokens": MAX_OUTPUT_TOKENS,
+        "text": {"format": {"type": "json_schema", "name": "pr_review", "strict": True, "schema": SCHEMA}},
+    }
+
+
+def post_json(url, headers, body, timeout):
+    request = urllib.request.Request(
+        url,
+        method="POST",
+        data=json.dumps(body).encode(),
+        headers={**headers, "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read())
+
+
+def token_usage(data):
+    usage = data.get("usage") or {}
+    return {
+        "input": usage.get("input_tokens", 0),
+        "cached": (usage.get("input_tokens_details") or {}).get("cached_tokens", 0),
+        "output": usage.get("output_tokens", 0),
+    }
+
+
+def parse_response(data):
+    if data.get("status") != "completed":
+        raise Unreviewable(f"Codex 응답 미완료: {data.get('status')}")
+    texts = [
+        content.get("text")
+        for item in data.get("output", [])
+        if item.get("type") == "message"
+        for content in item.get("content", [])
+        if content.get("type") == "output_text"
+    ]
+    if len(texts) != 1:
+        raise Unreviewable("Codex 응답에 결과 텍스트가 없음")
+    try:
+        review = json.loads(texts[0])
+    except (TypeError, ValueError):
+        raise Unreviewable("Codex 응답이 JSON이 아님") from None
+    if not conforms(review, SCHEMA):
+        raise Unreviewable("Codex 응답이 스키마와 다름")
+    return review
+
+
+def raise_for_truncation(review, truncated):
+    if not truncated:
+        return review
+    reason = f"입력 한도로 diff를 넣지 못한 파일: {', '.join(truncated)}"
+    return {**review, "risk_raise": {"grade": "high", "reason": reason}}
+
+
+def run_review(prompt, rules, risk, pr, files, env, send=post_json):
+    model = env.get("PR_REVIEW_MODEL") or DEFAULT_MODEL
+    effort = env.get("PR_REVIEW_EFFORT") or DEFAULT_EFFORT
+    outcome = {"review": None, "reason": None, "model": model, "usage": None}
+    try:
+        unreadable = [f["filename"] for f in files if incomplete(f)]
+        if unreadable:
+            raise Unreviewable(f"diff 확인 불가: {', '.join(unreadable)}")
+        messages, truncated = build_input(prompt, rules, risk, pr, files)
+        key = env.get("PR_REVIEW_OPENAI_API_KEY")
+        if not key:
+            raise Unreviewable("PR_REVIEW_OPENAI_API_KEY가 설정되지 않음")
+        try:
+            data = send(OPENAI_URL, {"Authorization": f"Bearer {key}"}, request_body(messages, model, effort), OPENAI_TIMEOUT_SECONDS)
+        except (OSError, ValueError) as error:
+            raise Unreviewable(f"Codex 호출 실패: {type(error).__name__} {error}") from None
+        outcome["usage"] = token_usage(data)
+        outcome["review"] = raise_for_truncation(parse_response(data), truncated)
+    except Unreviewable as error:
+        outcome["reason"] = str(error)
+    return outcome
+
+
+def commentable_lines(patch):
+    lines, number = set(), None
+    for text in patch.splitlines():
+        header = HUNK_HEADER.match(text)
+        if header:
+            number = int(header.group(1))
+        elif number is not None and not text.startswith(("-", "\\")):
+            lines.add(number)
+            number += 1
+    return lines
+
+
+def place_findings(findings, files):
+    lines = {f["filename"]: commentable_lines(f.get("patch", "")) for f in files}
+    inline, unlocated = [], []
+    for finding in findings:
+        target = inline if finding["line"] in lines.get(finding["path"], set()) else unlocated
+        target.append(finding)
+    return inline, unlocated
+
+
 def overall_signal(risk, review):
     signals = [GRADE_SIGNAL[risk["grade"]]]
     if review is not None:
@@ -151,20 +316,93 @@ def cell(text):
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def render(risk, review, state, head):
+def finding_text(finding):
+    icon = SIGNAL_ICON[SEVERITY_SIGNAL[finding["severity"]]]
+    rule = f" [{finding['rule']}]" if finding["rule"] else ""
+    return f"{icon} **{finding['severity']}**{rule} {finding['body']}"
+
+
+def human_review_section(summary):
+    return [
+        "### 사람 리뷰 요약",
+        "",
+        f"**사람이 봐야 하는 이유**: {summary['why']}",
+        "",
+        "**볼 곳**",
+        *(f"- `{item['path']}:{item['line']}` {item['reason']}" for item in summary["focus"]),
+        "",
+        "**R 규칙 체크리스트**",
+        *(f"- [ ] [{item['rule']}] {item['item']}" for item in summary["checklist"]),
+        "",
+        "**직접 해 볼 검증**",
+        *(f"- {check}" for check in summary["manual_checks"]),
+        "",
+        f"**영향 범위**: {summary['impact']}",
+        "",
+        f"**되돌리기**: {summary['rollback']}",
+        "",
+    ]
+
+
+def review_rows(review):
+    rows = [
+        f"| {title} | {SIGNAL_ICON[review[key]['signal']]} | {cell(review[key]['note'])} |"
+        for key, title in ASSESSMENTS
+    ]
+    counts = {severity: 0 for severity in SEVERITIES}
+    for finding in review["findings"]:
+        counts[finding["severity"]] += 1
+    worst = next((s for s in SEVERITIES if counts[s]), "minor")
+    tally = " · ".join(f"{severity} {counts[severity]}" for severity in SEVERITIES)
+    rows.append(f"| 지적 수 | {SIGNAL_ICON[SEVERITY_SIGNAL[worst]]} | {tally} |")
+    if review["risk_raise"]["grade"] != "none":
+        raised = review["risk_raise"]
+        rows.append(f"| 위험 상향 | {SIGNAL_ICON[RAISE_SIGNAL[raised['grade']]]} | {raised['grade'].upper()}: {cell(raised['reason'])} |")
+    return rows
+
+
+def footer(outcome, head):
+    usage = outcome["usage"]
+    tokens = f" · 입력 {usage['input']} (캐시 {usage['cached']}) · 출력 {usage['output']} 토큰" if usage else ""
+    return f"<sub>head {head[:7]} · 모델 {outcome['model']}{tokens}</sub>"
+
+
+def render(risk, outcome, state, head, unlocated=()):
+    review = outcome["review"]
     signal = overall_signal(risk, review)
     reasons = "<br>".join(cell(text) for _, text in risk["reasons"]) or "변경 없음"
-    return "\n".join([
+    lines = [
         MARKER,
         f"## {SIGNAL_ICON[signal]} {STATE_STATUS[state][1]} · 위험 {risk['score']}/100 ({risk['grade'].upper()})",
+        "",
+        review["summary"] if review else f"리뷰 불가: {outcome['reason']}",
         "",
         "| 항목 | 신호 | 내용 |",
         "|---|---|---|",
         f"| 위험 | {SIGNAL_ICON[GRADE_SIGNAL[risk['grade']]]} | {reasons} |",
-        "| Codex 리뷰 | ⚪ | 아직 연결 전 |",
+        *(review_rows(review) if review else []),
         "",
-        f"<sub>head {head[:7]}</sub>",
-    ])
+    ]
+    if unlocated:
+        lines += ["### 위치 확인 불가 지적", ""]
+        lines += [f"- `{f['path']}:{f['line']}` {finding_text(f)}" for f in unlocated]
+        lines.append("")
+    if review and signal == "red":
+        lines += human_review_section(review["human_review"])
+    lines.append(footer(outcome, head))
+    return "\n".join(lines)
+
+
+def inline_review(head, findings):
+    return {
+        "commit_id": head,
+        "event": "COMMENT",
+        "body": f"{INLINE_MARKER}\nCodex 지적 {len(findings)}건",
+        "comments": [
+            {"path": f["path"], "line": f["line"], "side": "RIGHT", "body": finding_text(f)}
+            for f in findings
+        ],
+    }
 
 
 class GitHub:
@@ -204,19 +442,37 @@ def sticky_comment(github, number):
     return None
 
 
-def review_pull_request(github, number, head, post):
+def inline_review_exists(github, number, head):
+    return any(
+        (review["user"] or {}).get("login") == BOT_LOGIN
+        and review["commit_id"] == head
+        and (review["body"] or "").startswith(INLINE_MARKER)
+        for review in github.paginate(f"/pulls/{number}/reviews")
+    )
+
+
+def default_branch_file(github, pr, path):
+    branch = urllib.parse.quote(pr["base"]["repo"]["default_branch"], safe="")
+    content = github.request("GET", f"/contents/{path}?ref={branch}")["content"]
+    return base64.b64decode(content).decode()
+
+
+def review_pull_request(github, number, head, post, env):
     pr = github.request("GET", f"/pulls/{number}")
     if pr["head"]["sha"] != head:
         print(f"head가 {pr['head']['sha'][:7]}로 바뀌어 {head[:7]} 판정을 건너뜁니다")
         return
     files = github.paginate(f"/pulls/{number}/files")
     risk = score(files)
-    review = NO_FINDINGS
+    prompt = (HERE / "prompt.md").read_text(encoding="utf-8")
+    outcome = run_review(prompt, default_branch_file(github, pr, "REVIEW.md"), risk, pr, files, env)
+    review = outcome["review"]
+    inline, unlocated = place_findings(review["findings"], files) if review else ([], [])
     state = gate(risk, review)
     add, remove = label_changes({label["name"] for label in pr["labels"]}, pipeline_labels(risk, state))
-    body = render(risk, review, state, head)
+    body = render(risk, outcome, state, head, unlocated)
     status, description = STATE_STATUS[state]
-    print(f"PR #{number} · {risk['score']}/100 · {risk['grade']} · {state} · +{sorted(add)} -{sorted(remove)}")
+    print(f"PR #{number} · {risk['score']}/100 · {risk['grade']} · {state} · +{sorted(add)} -{sorted(remove)} · 인라인 {len(inline)}건")
     if not post:
         print(body)
         return
@@ -224,6 +480,8 @@ def review_pull_request(github, number, head, post):
         github.request("POST", f"/issues/{number}/labels", {"labels": sorted(add)})
     for name in sorted(remove):
         github.request("DELETE", f"/issues/{number}/labels/{urllib.parse.quote(name, safe='')}")
+    if inline and not inline_review_exists(github, number, head):
+        github.request("POST", f"/pulls/{number}/reviews", inline_review(head, inline))
     existing = sticky_comment(github, number)
     if existing:
         comment = github.request("PATCH", f"/issues/comments/{existing['id']}", {"body": body})
@@ -246,7 +504,7 @@ def main(argv=None):
     github_command.add_argument("--head", required=True)
     github_command.add_argument("--post", action="store_true")
     args = parser.parse_args(argv)
-    review_pull_request(GitHub(args.repo, os.environ["GH_TOKEN"]), args.pr, args.head, args.post)
+    review_pull_request(GitHub(args.repo, os.environ["GH_TOKEN"]), args.pr, args.head, args.post, os.environ)
     return 0
 
 

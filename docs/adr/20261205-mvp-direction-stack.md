@@ -102,3 +102,16 @@ PR 리뷰 아키텍처와 브랜치 전략을 정했다.
 | 파일: `.github/review/{review.py, prompt.md, schema.json, tests/}`, `.github/workflows/review.yml`, `REVIEW.md`. PR 4개(score → workflow → codex → automerge) | 프롬프트 변경 이력을 코드와 분리해 남김 |
 
 (unverified) 모델 ID `codex-6.2-sol`은 사용자가 지정한 값이며 API에서 확인하지 않았다.
+
+## Follow-up (2026-12-06, #9 Codex 연결)
+
+| Decision | Reason |
+|---|---|
+| 입력 한도는 100KB. 고정 부분(prompt·REVIEW.md·점수·제목·본문)만으로 넘으면 리뷰 불가, diff는 파일 단위로 한도 안에 들어가는 것만 넣고 나머지는 "잘린 파일" 목록으로 보냄 | 큰 생성 파일 하나 때문에 나머지 리뷰를 잃지 않게 |
+| 잘린 파일이 있으면 코드가 `risk_raise`를 high로 강제(사람 리뷰 필요) | 확인하지 못한 diff가 있으면 자동 머지하지 않음(fail closed). 모델 판단에 맡기지 않음 |
+| GitHub가 patch를 주지 않은 파일이 있으면 Codex를 부르지 않고 리뷰 불가 | 확인할 diff가 없으면 비용만 듦 |
+| 응답 검증은 `schema.json`을 읽는 작은 검증기로 직접 함(타입·enum·필드 일치) | strict 스키마를 믿더라도 표준 라이브러리만으로 한 곳에서 계약을 확인 |
+| 인라인 지적은 변경 후 파일 줄(RIGHT)만, hunk의 추가·문맥 줄에 달 수 있음. 같은 head에 봇의 인라인 리뷰가 있으면 다시 달지 않음 | 422 오류와 `edited` 이벤트의 중복 리뷰를 막음 |
+| 출력 토큰 상한 16000(추론 포함), 호출 시간 제한 300초, 워크플로 10분 | medium 추론과 JSON 출력을 담을 여유 |
+
+주의: `edited` 이벤트(본문 수정)마다 Codex를 다시 부른다. 비용이 문제가 되면 같은 head·같은 본문이면 건너뛰도록 바꾼다.
