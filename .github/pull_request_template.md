@@ -23,3 +23,4 @@ Part of #
 ## 리뷰어가 먼저 볼 곳
 
 ## ADR
+docs/adr/
