@@ -1,8 +1,10 @@
+import base64
 import http.client
 import json
 import socket
 import unittest
 
+import review as review_module
 from review import (
     INLINE_MARKER,
     MARKER,
@@ -25,7 +27,7 @@ from review import (
 def changed(filename, additions=1, deletions=0, patch=True, previous=None):
     file = {"filename": filename, "additions": additions, "deletions": deletions}
     if patch:
-        file["patch"] = "@@ -1 +1 @@"
+        file["patch"] = "\n".join([f"@@ -1,{deletions} +1,{additions} @@"] + ["-old"] * deletions + ["+new"] * additions)
     if previous:
         file["previous_filename"] = previous
     return file
@@ -257,6 +259,12 @@ class InputTest(unittest.TestCase):
         self.assertIsNone(result["review"])
         self.assertIn("입력 한도 초과", result["reason"])
 
+    def test_input_that_exactly_fits_is_not_truncated(self):
+        files = [changed("a.py"), changed("b.py")]
+        messages, _ = build_input("P", "R", self.risk, self.pr, files)
+        exact = sum(len(m["content"].encode()) for m in messages)
+        self.assertEqual(build_input("P", "R", self.risk, self.pr, files, limit=exact), (messages, []))
+
     def test_whole_input_stays_within_limit(self):
         files = [{"filename": f"f{i}.py", "patch": "+" + "x" * 50} for i in range(40)]
         for limit in (600, 900, 1500, 3000):
@@ -343,6 +351,7 @@ class RunReviewTest(unittest.TestCase):
             "빈 patch": dict(files=[{"filename": "a.py", "additions": 1, "deletions": 0, "changes": 1, "patch": ""}]),
             "바이너리": dict(files=[{"filename": "logo.png", "status": "modified", "additions": 0, "deletions": 0, "changes": 0}]),
             "파일 목록 상한": dict(files=[changed("a.py")], changed_files=3001),
+            "patch 줄 수 불일치": dict(files=[{"filename": "a.py", "additions": 2, "deletions": 0, "patch": "@@ -1 +1,2 @@\n a\n+b"}]),
         }
         for name, case in cases.items():
             with self.subTest(name):
@@ -357,7 +366,7 @@ class RunReviewTest(unittest.TestCase):
         self.assertIsNotNone(result["review"])
 
     def test_truncated_files_raise_risk_to_high(self):
-        files = [{"filename": "huge.py", "additions": 1, "deletions": 0, "patch": "+" + "x" * 200_000}]
+        files = [{"filename": "huge.py", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+" + "x" * 200_000}]
         result, _ = self.run_with(completed(review()), files=files)
         self.assertEqual(result["review"]["risk_raise"]["grade"], "high")
         self.assertIn("huge.py", result["review"]["risk_raise"]["reason"])
@@ -457,6 +466,92 @@ class RenderTest(unittest.TestCase):
         body = render(self.medium, outcome(value), gate(self.medium, value), "abc", [far])
         self.assertIn("### 위치 확인 불가 지적", body)
         self.assertIn("- `src/main/java/a/A.java:99` 🔴 **blocking** [R-02] utext 사용", body)
+
+
+class FakeGitHub:
+    def __init__(self, files, later_body="본문", reviews=(), fail_reviews=False):
+        self.files = files
+        self.later_body = later_body
+        self.reviews = list(reviews)
+        self.fail_reviews = fail_reviews
+        self.pr_reads = 0
+        self.calls = []
+
+    def pr(self, body):
+        return {
+            "head": {"sha": "abc"},
+            "base": {"ref": "dev", "repo": {"default_branch": "dev"}},
+            "title": "제목",
+            "body": body,
+            "labels": [],
+            "changed_files": len(self.files),
+        }
+
+    def request(self, method, path, body=None):
+        self.calls.append((method, path, body))
+        if path == "/pulls/7":
+            self.pr_reads += 1
+            return self.pr("본문" if self.pr_reads == 1 else self.later_body)
+        if path.startswith("/contents/"):
+            return {"content": base64.b64encode("규칙".encode()).decode()}
+        if path.startswith("/issues/7/comments") and method == "POST":
+            return {"html_url": "https://example.com/c"}
+        return None
+
+    def paginate(self, path):
+        if path == "/pulls/7/files":
+            return self.files
+        if path == "/pulls/7/reviews":
+            if self.fail_reviews:
+                raise OSError("reviews 조회 실패")
+            return self.reviews
+        return []
+
+    def statuses(self):
+        return [body["state"] for method, path, body in self.calls if path == "/statuses/abc"]
+
+
+class PublishTest(unittest.TestCase):
+    files = [{"filename": "docs/a.md", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+a"}]
+
+    def run_with(self, github, value):
+        def fake_review(*args, **kwargs):
+            return outcome(value)
+
+        original = review_module.run_review
+        review_module.run_review = fake_review
+        try:
+            review_module.review_pull_request(github, 7, "abc", True, {})
+        finally:
+            review_module.run_review = original
+
+    def test_success_is_recorded_after_pending(self):
+        github = FakeGitHub(self.files)
+        self.run_with(github, review())
+        self.assertEqual(github.statuses(), ["pending", "success"])
+
+    def test_body_change_during_review_skips_publishing(self):
+        github = FakeGitHub(self.files, later_body="바뀐 본문")
+        self.run_with(github, review())
+        self.assertEqual(github.statuses(), ["pending"])
+
+    def test_failure_is_recorded_before_review_lookup(self):
+        value = review()
+        value["findings"] = [finding(severity="blocking", path="docs/a.md", line=1)]
+        github = FakeGitHub(self.files, fail_reviews=True)
+        with self.assertRaises(OSError):
+            self.run_with(github, value)
+        self.assertEqual(github.statuses(), ["pending", "failure"])
+
+    def test_inline_review_is_not_posted_twice_for_same_head(self):
+        value = review()
+        value["findings"] = [finding(severity="minor", path="docs/a.md", line=1)]
+        existing = {"user": {"login": "github-actions[bot]"}, "commit_id": "abc", "body": INLINE_MARKER}
+        github = FakeGitHub(self.files, reviews=[existing])
+        self.run_with(github, value)
+        self.assertFalse([c for c in github.calls if c[:2] == ("POST", "/pulls/7/reviews")])
+        comment = next(body for method, path, body in github.calls if path == "/issues/7/comments" and method == "POST")
+        self.assertIn("다시 달지 않음", comment["body"])
 
 
 if __name__ == "__main__":

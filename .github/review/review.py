@@ -98,9 +98,24 @@ def incomplete(file):
     return "patch" not in file and file.get("additions", 0) + file.get("deletions", 0) > 0
 
 
+def patch_counts(patch):
+    added = deleted = 0
+    in_hunk = False
+    for text in patch.split("\n"):
+        if HUNK_HEADER.match(text):
+            in_hunk = True
+        elif in_hunk and text.startswith("+"):
+            added += 1
+        elif in_hunk and text.startswith("-"):
+            deleted += 1
+    return added, deleted
+
+
 def missing_diff(file):
-    pure_rename = file.get("status") == "renamed" and file.get("changes", 0) == 0
-    return not file.get("patch") and not pure_rename
+    patch = file.get("patch")
+    if not patch:
+        return not (file.get("status") == "renamed" and file.get("changes", 0) == 0)
+    return patch_counts(patch) != (file.get("additions", 0), file.get("deletions", 0))
 
 
 def score(files):
@@ -161,6 +176,24 @@ def section(title, text):
     return f"## {title}\n\n{text.strip()}"
 
 
+def diff_block(file):
+    return f"### {file['filename']}\n\n````diff\n{file.get('patch', '')}\n````"
+
+
+def compose(prompt, parts, diffs, truncated):
+    sections = parts + [section("diff", "\n\n".join(diffs) or "(diff 없음)")]
+    if truncated:
+        sections.append(section("한도 초과로 잘린 파일", "\n".join(f"- {path}" for path in truncated)))
+    return [
+        {"role": "developer", "content": prompt},
+        {"role": "user", "content": "\n\n".join(sections)},
+    ]
+
+
+def message_size(messages):
+    return sum(size(message["content"]) for message in messages)
+
+
 def build_input(prompt, rules, risk, pr, files, limit=INPUT_LIMIT_BYTES):
     reasons = "\n".join(f"- +{points} {text}" for points, text in risk["reasons"]) or "- 변경 없음"
     parts = [
@@ -168,26 +201,22 @@ def build_input(prompt, rules, risk, pr, files, limit=INPUT_LIMIT_BYTES):
         section("위험 점수", f"{risk['score']}/100 ({risk['grade'].upper()})\n\n{reasons}"),
         section("PR", f"제목: {pr['title']}\n\n{pr.get('body') or '(본문 없음)'}"),
     ]
-    full_listing = "\n\n" + section("한도 초과로 잘린 파일", "\n".join(f"- {f['filename']}" for f in files))
-    used = size(prompt) + size("\n\n".join(parts)) + size("\n\n" + section("diff", "(diff 없음)")) + size(full_listing)
+    complete = compose(prompt, parts, [diff_block(f) for f in files], [])
+    if message_size(complete) <= limit:
+        return complete, []
+    names = [f["filename"] for f in files]
+    used = message_size(compose(prompt, parts, [], names))
     if used > limit:
         raise Unreviewable(f"입력 한도 초과: diff 없이 {used}바이트 (한도 {limit})")
     diffs, truncated = [], []
     for file in files:
-        diff = f"### {file['filename']}\n\n````diff\n{file.get('patch', '')}\n````"
+        diff = diff_block(file)
         if used + size(diff) + 2 <= limit:
             diffs.append(diff)
             used += size(diff) + 2
         else:
             truncated.append(file["filename"])
-    parts.append(section("diff", "\n\n".join(diffs) or "(diff 없음)"))
-    if truncated:
-        parts.append(section("한도 초과로 잘린 파일", "\n".join(f"- {path}" for path in truncated)))
-    messages = [
-        {"role": "developer", "content": prompt},
-        {"role": "user", "content": "\n\n".join(parts)},
-    ]
-    return messages, truncated
+    return compose(prompt, parts, diffs, truncated), truncated
 
 
 def request_body(messages, model, effort):
@@ -481,8 +510,12 @@ def set_status(github, head, state, description, target_url=None):
     github.request("POST", f"/statuses/{head}", body)
 
 
-def current_head(github, number):
-    return github.request("GET", f"/pulls/{number}")["head"]["sha"]
+def review_input(pr):
+    return pr["head"]["sha"], pr["base"]["ref"], pr["title"], pr.get("body")
+
+
+def input_unchanged(github, number, pr):
+    return review_input(github.request("GET", f"/pulls/{number}")) == review_input(pr)
 
 
 def review_pull_request(github, number, head, post, env):
@@ -496,22 +529,22 @@ def review_pull_request(github, number, head, post, env):
     risk = score(files)
     prompt = (HERE / "prompt.md").read_text(encoding="utf-8")
     outcome = run_review(prompt, default_branch_file(github, pr, "REVIEW.md"), risk, pr, files, env)
-    if current_head(github, number) != head:
-        print(f"리뷰 중 head가 바뀌어 {head[:7]} 판정을 게시하지 않습니다")
+    if not input_unchanged(github, number, pr):
+        print(f"리뷰 중 PR 입력이 바뀌어 {head[:7]} 판정을 게시하지 않습니다")
         return
     review = outcome["review"]
+    state = gate(risk, review)
+    status, description = STATE_STATUS[state]
+    if post and status == "failure":
+        set_status(github, head, status, description)
     inline, unlocated = place_findings(review["findings"], files) if review else ([], [])
     reposted = inline if inline and inline_review_exists(github, number, head) else []
-    state = gate(risk, review)
     add, remove = label_changes({label["name"] for label in pr["labels"]}, pipeline_labels(risk, state))
     body = render(risk, outcome, state, head, unlocated, reposted)
-    status, description = STATE_STATUS[state]
     print(f"PR #{number} · {risk['score']}/100 · {risk['grade']} · {state} · +{sorted(add)} -{sorted(remove)} · 인라인 {len(inline)}건")
     if not post:
         print(body)
         return
-    if status == "failure":
-        set_status(github, head, status, description)
     if add:
         github.request("POST", f"/issues/{number}/labels", {"labels": sorted(add)})
     for name in sorted(remove):
@@ -523,6 +556,9 @@ def review_pull_request(github, number, head, post, env):
         comment = github.request("PATCH", f"/issues/comments/{existing['id']}", {"body": body})
     else:
         comment = github.request("POST", f"/issues/{number}/comments", {"body": body})
+    if status == "success" and not input_unchanged(github, number, pr):
+        print(f"게시 중 PR 입력이 바뀌어 {head[:7]} 성공 상태를 기록하지 않습니다")
+        return
     set_status(github, head, status, description, comment["html_url"])
 
 
