@@ -14,5 +14,7 @@ bin/
 
 .claude/settings.local.json
 
+__pycache__/
+
 .DS_Store
 *.log
