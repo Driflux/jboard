@@ -352,6 +352,7 @@ class RunReviewTest(unittest.TestCase):
             "바이너리": dict(files=[{"filename": "logo.png", "status": "modified", "additions": 0, "deletions": 0, "changes": 0}]),
             "파일 목록 상한": dict(files=[changed("a.py")], changed_files=3001),
             "patch 줄 수 불일치": dict(files=[{"filename": "a.py", "additions": 2, "deletions": 0, "patch": "@@ -1 +1,2 @@\n a\n+b"}]),
+            "hunk 범위 미달": dict(files=[{"filename": "a.py", "additions": 1, "deletions": 0, "patch": "@@ -1,2 +1,3 @@\n a\n+b"}]),
         }
         for name, case in cases.items():
             with self.subTest(name):
@@ -469,18 +470,19 @@ class RenderTest(unittest.TestCase):
 
 
 class FakeGitHub:
-    def __init__(self, files, later_body="본문", reviews=(), fail_reviews=False):
+    def __init__(self, files, later_body="본문", later_base="b1", reviews=(), fail_reviews=False):
         self.files = files
         self.later_body = later_body
+        self.later_base = later_base
         self.reviews = list(reviews)
         self.fail_reviews = fail_reviews
         self.pr_reads = 0
         self.calls = []
 
-    def pr(self, body):
+    def pr(self, body, base):
         return {
             "head": {"sha": "abc"},
-            "base": {"ref": "dev", "repo": {"default_branch": "dev"}},
+            "base": {"ref": "dev", "sha": base, "repo": {"default_branch": "dev"}},
             "title": "제목",
             "body": body,
             "labels": [],
@@ -491,7 +493,8 @@ class FakeGitHub:
         self.calls.append((method, path, body))
         if path == "/pulls/7":
             self.pr_reads += 1
-            return self.pr("본문" if self.pr_reads == 1 else self.later_body)
+            first = self.pr_reads == 1
+            return self.pr("본문" if first else self.later_body, "b1" if first else self.later_base)
         if path.startswith("/contents/"):
             return {"content": base64.b64encode("규칙".encode()).decode()}
         if path.startswith("/issues/7/comments") and method == "POST":
@@ -532,6 +535,11 @@ class PublishTest(unittest.TestCase):
 
     def test_body_change_during_review_skips_publishing(self):
         github = FakeGitHub(self.files, later_body="바뀐 본문")
+        self.run_with(github, review())
+        self.assertEqual(github.statuses(), ["pending"])
+
+    def test_base_advance_during_review_skips_publishing(self):
+        github = FakeGitHub(self.files, later_base="b2")
         self.run_with(github, review())
         self.assertEqual(github.statuses(), ["pending"])
 

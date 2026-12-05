@@ -39,7 +39,7 @@ MAX_OUTPUT_TOKENS = 16000
 OPENAI_TIMEOUT_SECONDS = 300
 INPUT_LIMIT_BYTES = 100_000
 JSON_TYPES = {"object": dict, "array": list, "string": str, "integer": int, "null": type(None)}
-HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 REVIEWED_LABEL = "reviewed"
 STATE_LABELS = {"needs-review", "unreviewable"}
@@ -98,24 +98,39 @@ def incomplete(file):
     return "patch" not in file and file.get("additions", 0) + file.get("deletions", 0) > 0
 
 
-def patch_counts(patch):
-    added = deleted = 0
-    in_hunk = False
+def hunks(patch):
+    parsed = []
     for text in patch.split("\n"):
-        if HUNK_HEADER.match(text):
-            in_hunk = True
-        elif in_hunk and text.startswith("+"):
-            added += 1
-        elif in_hunk and text.startswith("-"):
-            deleted += 1
-    return added, deleted
+        header = HUNK_HEADER.match(text)
+        if header:
+            old_count, new_start, new_count = header.group(2), int(header.group(3)), header.group(4)
+            parsed.append({"old": int(old_count or 1), "new": int(new_count or 1), "start": new_start, "lines": []})
+        elif parsed:
+            parsed[-1]["lines"].append(text)
+    return parsed
+
+
+def patch_matches(patch, additions, deletions):
+    added = deleted = 0
+    for hunk in hunks(patch):
+        old, new = hunk["old"], hunk["new"]
+        for text in hunk["lines"]:
+            if text.startswith("+"):
+                new, added = new - 1, added + 1
+            elif text.startswith("-"):
+                old, deleted = old - 1, deleted + 1
+            elif text.startswith(" "):
+                old, new = old - 1, new - 1
+        if (old, new) != (0, 0):
+            return False
+    return (added, deleted) == (additions, deletions)
 
 
 def missing_diff(file):
     patch = file.get("patch")
     if not patch:
         return not (file.get("status") == "renamed" and file.get("changes", 0) == 0)
-    return patch_counts(patch) != (file.get("additions", 0), file.get("deletions", 0))
+    return not patch_matches(patch, file.get("additions", 0), file.get("deletions", 0))
 
 
 def score(files):
@@ -307,14 +322,13 @@ def run_review(prompt, rules, risk, pr, files, env, send=post_json):
 
 
 def commentable_lines(patch):
-    lines, number = set(), None
-    for text in patch.split("\n"):
-        header = HUNK_HEADER.match(text)
-        if header:
-            number = int(header.group(1))
-        elif number is not None and text.startswith(("+", " ")):
-            lines.add(number)
-            number += 1
+    lines = set()
+    for hunk in hunks(patch):
+        number = hunk["start"]
+        for text in hunk["lines"]:
+            if text.startswith(("+", " ")):
+                lines.add(number)
+                number += 1
     return lines
 
 
@@ -511,7 +525,7 @@ def set_status(github, head, state, description, target_url=None):
 
 
 def review_input(pr):
-    return pr["head"]["sha"], pr["base"]["ref"], pr["title"], pr.get("body")
+    return pr["head"]["sha"], pr["base"]["ref"], pr["base"]["sha"], pr["title"], pr.get("body")
 
 
 def input_unchanged(github, number, pr):
