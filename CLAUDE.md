@@ -7,6 +7,7 @@
 - 브랜치는 `dev`에서 `feature/<이슈번호>-<짧은설명>`으로 만들고, PR은 `dev`로 연다. `main`은 릴리스 PR 전용이다.
 - 한 이슈를 리뷰하기 좋은 크기의 PR 여러 개로 나눈다. 서로 의존하는 PR은 스택으로 쌓는다.
 - PR 본문은 `.github/pull_request_template.md`의 모든 항목을 채운다. 리뷰 파이프라인과 사람 리뷰가 이 내용을 근거로 판단한다.
+- PR을 열 때 변경 유형 라벨(`gh label list`로 확인)을 붙인다. `risk:*`, `needs-review`, `unreviewable`은 리뷰 파이프라인이, `reviewed`는 관리자가 붙인다.
 - 커밋에는 변경한 파일을 경로로 지정해 추가한다.
 - 문서, PR, 커밋 메시지는 한국어로 쓴다.
 - PR을 열기 전에 `./gradlew build`가 통과해야 한다.

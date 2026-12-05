@@ -1,6 +1,6 @@
 name: 버그
 description: 의도와 다르게 동작하는 문제
-labels: ["type:bug"]
+labels: ["bug"]
 body:
   - type: textarea
     id: steps

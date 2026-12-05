@@ -1,6 +1,6 @@
 name: 기능
 description: 새 기능이나 개선
-labels: ["type:feature"]
+labels: ["feature"]
 body:
   - type: textarea
     id: goal
