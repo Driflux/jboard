@@ -1,10 +1,35 @@
+import argparse
+import json
+import os
 import re
+import sys
+import urllib.parse
+import urllib.request
 from fnmatch import fnmatchcase
 
 GRADE_SIGNAL = {"low": "green", "medium": "orange", "high": "red"}
 RAISE_SIGNAL = {"none": "green", "medium": "orange", "high": "red"}
 SEVERITY_SIGNAL = {"minor": "green", "suggestion": "orange", "blocking": "red"}
 SIGNAL_RANK = {"green": 0, "orange": 1, "red": 2}
+
+API = "https://api.github.com"
+BOT_LOGIN = "github-actions[bot]"
+MARKER = "<!-- jboard-review -->"
+STATUS_CONTEXT = "risk-gate"
+SIGNAL_ICON = {"green": "🟢", "orange": "🟠", "red": "🔴"}
+STATE_STATUS = {
+    "mergeable": ("success", "자동 머지 가능"),
+    "needs-review": ("failure", "사람 리뷰 필요"),
+    "unreviewable": ("failure", "리뷰 불가"),
+    "reviewed": ("success", "관리자 검토 완료"),
+}
+NO_FINDINGS = {
+    "intent": {"signal": "green", "note": ""},
+    "architecture": {"signal": "green", "note": ""},
+    "tests": {"signal": "green", "note": ""},
+    "findings": [],
+    "risk_raise": {"grade": "none", "reason": ""},
+}
 
 REVIEWED_LABEL = "reviewed"
 STATE_LABELS = {"needs-review", "unreviewable"}
@@ -120,3 +145,110 @@ def pipeline_labels(risk, state):
 
 def label_changes(current, desired):
     return desired - current, (current & PIPELINE_LABELS) - desired
+
+
+def cell(text):
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def render(risk, review, state, head):
+    signal = overall_signal(risk, review)
+    reasons = "<br>".join(cell(text) for _, text in risk["reasons"]) or "변경 없음"
+    return "\n".join([
+        MARKER,
+        f"## {SIGNAL_ICON[signal]} {STATE_STATUS[state][1]} · 위험 {risk['score']}/100 ({risk['grade'].upper()})",
+        "",
+        "| 항목 | 신호 | 내용 |",
+        "|---|---|---|",
+        f"| 위험 | {SIGNAL_ICON[GRADE_SIGNAL[risk['grade']]]} | {reasons} |",
+        "| Codex 리뷰 | ⚪ | 아직 연결 전 |",
+        "",
+        f"<sub>head {head[:7]}</sub>",
+    ])
+
+
+class GitHub:
+    def __init__(self, repo, token):
+        self.repo = repo
+        self.token = token
+
+    def request(self, method, path, body=None):
+        request = urllib.request.Request(
+            f"{API}/repos/{self.repo}{path}",
+            method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {self.token}",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = response.read()
+        return json.loads(data) if data else None
+
+    def paginate(self, path):
+        items, page = [], 1
+        while True:
+            batch = self.request("GET", f"{path}?per_page=100&page={page}")
+            items += batch
+            if len(batch) < 100:
+                return items
+            page += 1
+
+
+def sticky_comment(github, number):
+    for comment in github.paginate(f"/issues/{number}/comments"):
+        if comment["user"]["login"] == BOT_LOGIN and comment["body"].startswith(MARKER):
+            return comment
+    return None
+
+
+def review_pull_request(github, number, head, post):
+    pr = github.request("GET", f"/pulls/{number}")
+    if pr["head"]["sha"] != head:
+        print(f"head가 {pr['head']['sha'][:7]}로 바뀌어 {head[:7]} 판정을 건너뜁니다")
+        return
+    files = github.paginate(f"/pulls/{number}/files")
+    risk = score(files)
+    review = NO_FINDINGS
+    state = gate(risk, review)
+    add, remove = label_changes({label["name"] for label in pr["labels"]}, pipeline_labels(risk, state))
+    body = render(risk, review, state, head)
+    status, description = STATE_STATUS[state]
+    print(f"PR #{number} · {risk['score']}/100 · {risk['grade']} · {state} · +{sorted(add)} -{sorted(remove)}")
+    if not post:
+        print(body)
+        return
+    if add:
+        github.request("POST", f"/issues/{number}/labels", {"labels": sorted(add)})
+    for name in sorted(remove):
+        github.request("DELETE", f"/issues/{number}/labels/{urllib.parse.quote(name, safe='')}")
+    existing = sticky_comment(github, number)
+    if existing:
+        comment = github.request("PATCH", f"/issues/comments/{existing['id']}", {"body": body})
+    else:
+        comment = github.request("POST", f"/issues/{number}/comments", {"body": body})
+    github.request("POST", f"/statuses/{head}", {
+        "state": status,
+        "context": STATUS_CONTEXT,
+        "description": description,
+        "target_url": comment["html_url"],
+    })
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="review.py")
+    commands = parser.add_subparsers(dest="command", required=True)
+    github_command = commands.add_parser("github")
+    github_command.add_argument("--repo", required=True)
+    github_command.add_argument("--pr", type=int, required=True)
+    github_command.add_argument("--head", required=True)
+    github_command.add_argument("--post", action="store_true")
+    args = parser.parse_args(argv)
+    review_pull_request(GitHub(args.repo, os.environ["GH_TOKEN"]), args.pr, args.head, args.post)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
