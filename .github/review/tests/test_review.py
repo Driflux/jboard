@@ -1,6 +1,6 @@
 import unittest
 
-from review import gate, label_changes, overall_signal, pipeline_labels, score
+from review import MARKER, NO_FINDINGS, gate, label_changes, overall_signal, pipeline_labels, render, score
 
 
 def changed(filename, additions=1, deletions=0, patch=True, previous=None):
@@ -114,6 +114,20 @@ class LabelTest(unittest.TestCase):
         add, remove = label_changes(current, {"risk:medium"})
         self.assertEqual(add, {"risk:medium"})
         self.assertEqual(remove, {"risk:high", "needs-review"})
+
+
+class RenderTest(unittest.TestCase):
+    def test_comment_starts_with_marker_and_shows_score_and_reasons(self):
+        risk = score([changed("compose.yaml")])
+        body = render(risk, NO_FINDINGS, gate(risk, NO_FINDINGS), "abcdef1234")
+        self.assertTrue(body.startswith(MARKER))
+        self.assertIn("🔴 사람 리뷰 필요 · 위험 72/100 (HIGH)", body)
+        self.assertIn("민감 경로 변경: compose.yaml", body)
+        self.assertIn("head abcdef1", body)
+
+    def test_pipes_in_reasons_do_not_break_table(self):
+        risk = {"score": 32, "grade": "medium", "reasons": [(32, "a|b")]}
+        self.assertIn("a\\|b", render(risk, NO_FINDINGS, "mergeable", "abc"))
 
 
 if __name__ == "__main__":
