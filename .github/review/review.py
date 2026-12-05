@@ -1,5 +1,6 @@
 import argparse
 import base64
+import http.client
 import json
 import os
 import re
@@ -97,6 +98,11 @@ def incomplete(file):
     return "patch" not in file and file.get("additions", 0) + file.get("deletions", 0) > 0
 
 
+def missing_diff(file):
+    pure_rename = file.get("status") == "renamed" and file.get("changes", 0) == 0
+    return not file.get("patch") and not pure_rename
+
+
 def score(files):
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     kinds = {}
@@ -162,15 +168,16 @@ def build_input(prompt, rules, risk, pr, files, limit=INPUT_LIMIT_BYTES):
         section("위험 점수", f"{risk['score']}/100 ({risk['grade'].upper()})\n\n{reasons}"),
         section("PR", f"제목: {pr['title']}\n\n{pr.get('body') or '(본문 없음)'}"),
     ]
-    used = size(prompt) + sum(size(part) for part in parts)
+    full_listing = "\n\n" + section("한도 초과로 잘린 파일", "\n".join(f"- {f['filename']}" for f in files))
+    used = size(prompt) + size("\n\n".join(parts)) + size("\n\n" + section("diff", "(diff 없음)")) + size(full_listing)
     if used > limit:
         raise Unreviewable(f"입력 한도 초과: diff 없이 {used}바이트 (한도 {limit})")
     diffs, truncated = [], []
     for file in files:
         diff = f"### {file['filename']}\n\n````diff\n{file.get('patch', '')}\n````"
-        if used + size(diff) <= limit:
+        if used + size(diff) + 2 <= limit:
             diffs.append(diff)
-            used += size(diff)
+            used += size(diff) + 2
         else:
             truncated.append(file["filename"])
     parts.append(section("diff", "\n\n".join(diffs) or "(diff 없음)"))
@@ -246,7 +253,9 @@ def run_review(prompt, rules, risk, pr, files, env, send=post_json):
     effort = env.get("PR_REVIEW_EFFORT") or DEFAULT_EFFORT
     outcome = {"review": None, "reason": None, "model": model, "usage": None}
     try:
-        unreadable = [f["filename"] for f in files if incomplete(f)]
+        if len(files) != pr["changed_files"]:
+            raise Unreviewable(f"변경 파일 목록 불완전: {len(files)}/{pr['changed_files']}개")
+        unreadable = [f["filename"] for f in files if missing_diff(f)]
         if unreadable:
             raise Unreviewable(f"diff 확인 불가: {', '.join(unreadable)}")
         messages, truncated = build_input(prompt, rules, risk, pr, files)
@@ -255,10 +264,14 @@ def run_review(prompt, rules, risk, pr, files, env, send=post_json):
             raise Unreviewable("PR_REVIEW_OPENAI_API_KEY가 설정되지 않음")
         try:
             data = send(OPENAI_URL, {"Authorization": f"Bearer {key}"}, request_body(messages, model, effort), OPENAI_TIMEOUT_SECONDS)
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
             raise Unreviewable(f"Codex 호출 실패: {type(error).__name__} {error}") from None
-        outcome["usage"] = token_usage(data)
-        outcome["review"] = raise_for_truncation(parse_response(data), truncated)
+        try:
+            outcome["usage"] = token_usage(data)
+            review = parse_response(data)
+        except (AttributeError, TypeError) as error:
+            raise Unreviewable(f"Codex 응답 형식 오류: {type(error).__name__}") from None
+        outcome["review"] = raise_for_truncation(review, truncated)
     except Unreviewable as error:
         outcome["reason"] = str(error)
     return outcome
@@ -266,11 +279,11 @@ def run_review(prompt, rules, risk, pr, files, env, send=post_json):
 
 def commentable_lines(patch):
     lines, number = set(), None
-    for text in patch.splitlines():
+    for text in patch.split("\n"):
         header = HUNK_HEADER.match(text)
         if header:
             number = int(header.group(1))
-        elif number is not None and not text.startswith(("-", "\\")):
+        elif number is not None and text.startswith(("+", " ")):
             lines.add(number)
             number += 1
     return lines
@@ -367,7 +380,7 @@ def footer(outcome, head):
     return f"<sub>head {head[:7]} · 모델 {outcome['model']}{tokens}</sub>"
 
 
-def render(risk, outcome, state, head, unlocated=()):
+def render(risk, outcome, state, head, unlocated=(), reposted=()):
     review = outcome["review"]
     signal = overall_signal(risk, review)
     reasons = "<br>".join(cell(text) for _, text in risk["reasons"]) or "변경 없음"
@@ -386,6 +399,10 @@ def render(risk, outcome, state, head, unlocated=()):
     if unlocated:
         lines += ["### 위치 확인 불가 지적", ""]
         lines += [f"- `{f['path']}:{f['line']}` {finding_text(f)}" for f in unlocated]
+        lines.append("")
+    if reposted:
+        lines += ["### 이번 판정의 줄 지적 (같은 head의 인라인 리뷰가 이미 있어 다시 달지 않음)", ""]
+        lines += [f"- `{f['path']}:{f['line']}` {finding_text(f)}" for f in reposted]
         lines.append("")
     if review and signal == "red":
         lines += human_review_section(review["human_review"])
@@ -457,42 +474,56 @@ def default_branch_file(github, pr, path):
     return base64.b64decode(content).decode()
 
 
+def set_status(github, head, state, description, target_url=None):
+    body = {"state": state, "context": STATUS_CONTEXT, "description": description}
+    if target_url:
+        body["target_url"] = target_url
+    github.request("POST", f"/statuses/{head}", body)
+
+
+def current_head(github, number):
+    return github.request("GET", f"/pulls/{number}")["head"]["sha"]
+
+
 def review_pull_request(github, number, head, post, env):
     pr = github.request("GET", f"/pulls/{number}")
     if pr["head"]["sha"] != head:
         print(f"head가 {pr['head']['sha'][:7]}로 바뀌어 {head[:7]} 판정을 건너뜁니다")
         return
+    if post:
+        set_status(github, head, "pending", "리뷰 중")
     files = github.paginate(f"/pulls/{number}/files")
     risk = score(files)
     prompt = (HERE / "prompt.md").read_text(encoding="utf-8")
     outcome = run_review(prompt, default_branch_file(github, pr, "REVIEW.md"), risk, pr, files, env)
+    if current_head(github, number) != head:
+        print(f"리뷰 중 head가 바뀌어 {head[:7]} 판정을 게시하지 않습니다")
+        return
     review = outcome["review"]
     inline, unlocated = place_findings(review["findings"], files) if review else ([], [])
+    reposted = inline if inline and inline_review_exists(github, number, head) else []
     state = gate(risk, review)
     add, remove = label_changes({label["name"] for label in pr["labels"]}, pipeline_labels(risk, state))
-    body = render(risk, outcome, state, head, unlocated)
+    body = render(risk, outcome, state, head, unlocated, reposted)
     status, description = STATE_STATUS[state]
     print(f"PR #{number} · {risk['score']}/100 · {risk['grade']} · {state} · +{sorted(add)} -{sorted(remove)} · 인라인 {len(inline)}건")
     if not post:
         print(body)
         return
+    if status == "failure":
+        set_status(github, head, status, description)
     if add:
         github.request("POST", f"/issues/{number}/labels", {"labels": sorted(add)})
     for name in sorted(remove):
         github.request("DELETE", f"/issues/{number}/labels/{urllib.parse.quote(name, safe='')}")
-    if inline and not inline_review_exists(github, number, head):
+    if inline and not reposted:
         github.request("POST", f"/pulls/{number}/reviews", inline_review(head, inline))
     existing = sticky_comment(github, number)
     if existing:
         comment = github.request("PATCH", f"/issues/comments/{existing['id']}", {"body": body})
     else:
         comment = github.request("POST", f"/issues/{number}/comments", {"body": body})
-    github.request("POST", f"/statuses/{head}", {
-        "state": status,
-        "context": STATUS_CONTEXT,
-        "description": description,
-        "target_url": comment["html_url"],
-    })
+    set_status(github, head, status, description, comment["html_url"])
 
 
 def main(argv=None):

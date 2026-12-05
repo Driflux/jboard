@@ -1,3 +1,4 @@
+import http.client
 import json
 import socket
 import unittest
@@ -251,9 +252,17 @@ class InputTest(unittest.TestCase):
         self.assertTrue(content.endswith("## 한도 초과로 잘린 파일\n\n- huge.py"))
 
     def test_fixed_parts_over_limit_are_unreviewable(self):
-        result = run_review("P" * 200_000, "R", self.risk, self.pr, [], {"PR_REVIEW_OPENAI_API_KEY": "k"}, send=self.fail)
+        pr = {**self.pr, "changed_files": 0}
+        result = run_review("P" * 200_000, "R", self.risk, pr, [], {"PR_REVIEW_OPENAI_API_KEY": "k"}, send=self.fail)
         self.assertIsNone(result["review"])
         self.assertIn("입력 한도 초과", result["reason"])
+
+    def test_whole_input_stays_within_limit(self):
+        files = [{"filename": f"f{i}.py", "patch": "+" + "x" * 50} for i in range(40)]
+        for limit in (600, 900, 1500, 3000):
+            with self.subTest(limit=limit):
+                messages, _ = build_input("P", "R", self.risk, self.pr, files, limit=limit)
+                self.assertLessEqual(sum(len(m["content"].encode()) for m in messages), limit)
 
     def fail(self, *args):
         raise AssertionError("호출하면 안 됨")
@@ -264,7 +273,7 @@ class RunReviewTest(unittest.TestCase):
     pr = {"title": "t", "body": None}
     env = {"PR_REVIEW_OPENAI_API_KEY": "secret"}
 
-    def run_with(self, response=None, error=None, env=None, files=None):
+    def run_with(self, response=None, error=None, env=None, files=None, changed_files=None):
         calls = []
 
         def send(url, headers, body, timeout):
@@ -273,7 +282,9 @@ class RunReviewTest(unittest.TestCase):
                 raise error
             return response
 
-        result = run_review("P", "R", self.risk, self.pr, files or [changed("a.py")], self.env if env is None else env, send=send)
+        files = files or [changed("a.py")]
+        pr = {**self.pr, "changed_files": len(files) if changed_files is None else changed_files}
+        result = run_review("P", "R", self.risk, pr, files, self.env if env is None else env, send=send)
         return result, calls
 
     def test_valid_response_is_returned_with_usage(self):
@@ -304,6 +315,10 @@ class RunReviewTest(unittest.TestCase):
         cases = {
             "키 없음": dict(env={}),
             "네트워크 오류": dict(error=OSError("connection reset")),
+            "본문 수신 중단": dict(error=http.client.IncompleteRead(b"")),
+            "루트가 배열": dict(response=[]),
+            "output이 null": dict(response={"status": "completed", "output": None}),
+            "usage가 문자열": dict(response={**completed(review()), "usage": "x"}),
             "시간 초과": dict(error=socket.timeout("timed out")),
             "JSON 아닌 HTTP 본문": dict(error=ValueError("bad json")),
             "미완료": dict(response={"status": "incomplete", "output": []}),
@@ -323,6 +338,24 @@ class RunReviewTest(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertIn("diff 확인 불가: big.java", result["reason"])
 
+    def test_unseen_changes_are_unreviewable_without_call(self):
+        cases = {
+            "빈 patch": dict(files=[{"filename": "a.py", "additions": 1, "deletions": 0, "changes": 1, "patch": ""}]),
+            "바이너리": dict(files=[{"filename": "logo.png", "status": "modified", "additions": 0, "deletions": 0, "changes": 0}]),
+            "파일 목록 상한": dict(files=[changed("a.py")], changed_files=3001),
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                result, calls = self.run_with(completed(review()), **case)
+                self.assertEqual(calls, [])
+                self.assertIsNone(result["review"])
+
+    def test_pure_rename_needs_no_diff(self):
+        files = [{"filename": "b.py", "previous_filename": "a.py", "status": "renamed", "additions": 0, "deletions": 0, "changes": 0}]
+        result, calls = self.run_with(completed(review()), files=files)
+        self.assertEqual(len(calls), 1)
+        self.assertIsNotNone(result["review"])
+
     def test_truncated_files_raise_risk_to_high(self):
         files = [{"filename": "huge.py", "additions": 1, "deletions": 0, "patch": "+" + "x" * 200_000}]
         result, _ = self.run_with(completed(review()), files=files)
@@ -334,6 +367,9 @@ class RunReviewTest(unittest.TestCase):
 class LineMappingTest(unittest.TestCase):
     def test_added_and_context_lines_on_new_side(self):
         self.assertEqual(commentable_lines(PATCH), {1, 2, 3, 4, 21, 22, 23})
+
+    def test_only_newlines_split_lines(self):
+        self.assertEqual(commentable_lines("@@ -1,2 +1,2 @@\n a\u2028b\n+c"), {1, 2})
 
     def test_empty_patch_has_no_lines(self):
         self.assertEqual(commentable_lines(""), set())
@@ -407,6 +443,12 @@ class RenderTest(unittest.TestCase):
     def test_high_risk_shows_human_review_summary(self):
         risk = score([changed("compose.yaml")])
         self.assertIn("사람 리뷰 요약", render(risk, outcome(review()), "needs-review", "abc"))
+
+    def test_reposted_findings_are_listed_when_inline_review_exists(self):
+        value = review(findings=["blocking"])
+        body = render(self.medium, outcome(value), "needs-review", "abc", (), value["findings"])
+        self.assertIn("같은 head의 인라인 리뷰가 이미 있어 다시 달지 않음", body)
+        self.assertIn("- `src/main/java/a/A.java:2` 🔴 **blocking** 고칠 점", body)
 
     def test_unlocated_findings_keep_red_icon(self):
         value = review()
