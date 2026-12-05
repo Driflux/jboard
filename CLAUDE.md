@@ -5,7 +5,12 @@
 ## 작업 흐름
 
 - 브랜치는 `dev`에서 `feature/<이슈번호>-<짧은설명>`으로 만들고, PR은 `dev`로 연다. `main`은 릴리스 PR 전용이다.
-- 한 이슈를 리뷰하기 좋은 크기의 PR 여러 개로 나눈다. 서로 의존하는 PR은 스택으로 쌓는다.
+- 한 이슈를 리뷰하기 좋은 크기의 PR 여러 개로 나눈다.
+- 앞 PR의 변경 위에서 이어지는 작업은 `gh stack`으로 쌓는다.
+  1. `gh stack init --base dev <첫 브랜치>`로 시작하고, 다음 브랜치는 그 위에서 `gh stack add <브랜치>`로 만든다.
+  2. PR은 브랜치마다 `gh pr create --base <바로 아래 브랜치>`로 템플릿과 라벨을 채워 연다.
+  3. `gh stack link <맨 아래 PR> ... <맨 위 PR>`로 GitHub에서 스택으로 묶는다.
+  4. 아래 PR이 머지되면 `gh stack sync`로 위 브랜치를 다시 쌓고 push한다.
 - PR 본문은 `.github/pull_request_template.md`의 모든 항목을 채운다. 리뷰 파이프라인과 사람 리뷰가 이 내용을 근거로 판단한다.
 - PR을 열 때 변경 유형 라벨(`gh label list`로 확인)을 붙인다. `risk:*`, `needs-review`, `unreviewable`은 리뷰 파이프라인이, `reviewed`는 관리자가 붙인다.
 - 커밋에는 변경한 파일을 경로로 지정해 추가한다.
