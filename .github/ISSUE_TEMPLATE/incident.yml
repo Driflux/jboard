@@ -1,6 +1,6 @@
 name: 장애·운영
 description: 장애 기록과 운영 이슈
-labels: ["type:incident"]
+labels: ["incident"]
 body:
   - type: input
     id: started-at

@@ -6,6 +6,10 @@ RAISE_SIGNAL = {"none": "green", "medium": "orange", "high": "red"}
 SEVERITY_SIGNAL = {"minor": "green", "suggestion": "orange", "blocking": "red"}
 SIGNAL_RANK = {"green": 0, "orange": 1, "red": 2}
 
+REVIEWED_LABEL = "reviewed"
+STATE_LABELS = {"needs-review", "unreviewable"}
+PIPELINE_LABELS = {f"risk:{grade}" for grade in GRADE_SIGNAL} | STATE_LABELS
+
 PIPELINE_PATTERNS = (".github/*", "REVIEW.md")
 SENSITIVE_PATTERNS = (
     "*/db/migration/*",
@@ -100,11 +104,19 @@ def overall_signal(risk, review):
     return max(signals, key=SIGNAL_RANK.__getitem__)
 
 
-def gate(risk, review, *, reviewed=False, error=None):
+def gate(risk, review, *, reviewed=False):
     if reviewed:
-        return "success", "관리자 검토 완료"
+        return "reviewed"
     if review is None:
-        return "failure", f"리뷰 불가: {error or '리뷰 결과 없음'}"
+        return "unreviewable"
     if overall_signal(risk, review) == "red":
-        return "failure", "사람 리뷰 필요"
-    return "success", "자동 머지 가능"
+        return "needs-review"
+    return "mergeable"
+
+
+def pipeline_labels(risk, state):
+    return {f"risk:{risk['grade']}"} | ({state} & STATE_LABELS)
+
+
+def label_changes(current, desired):
+    return desired - current, (current & PIPELINE_LABELS) - desired

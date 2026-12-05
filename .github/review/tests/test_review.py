@@ -1,6 +1,6 @@
 import unittest
 
-from review import gate, overall_signal, score
+from review import gate, label_changes, overall_signal, pipeline_labels, score
 
 
 def changed(filename, additions=1, deletions=0, patch=True, previous=None):
@@ -90,17 +90,30 @@ class SignalTest(unittest.TestCase):
 class GateTest(unittest.TestCase):
     medium = {"grade": "medium"}
 
-    def test_medium_without_red_passes(self):
-        self.assertEqual(gate(self.medium, review(findings=["suggestion"]))[0], "success")
+    def test_medium_without_red_is_mergeable(self):
+        self.assertEqual(gate(self.medium, review(findings=["suggestion"])), "mergeable")
 
-    def test_red_needs_human(self):
-        self.assertEqual(gate(self.medium, review(findings=["blocking"])), ("failure", "사람 리뷰 필요"))
+    def test_red_needs_review(self):
+        self.assertEqual(gate(self.medium, review(findings=["blocking"])), "needs-review")
 
     def test_missing_review_fails_closed(self):
-        self.assertEqual(gate(self.medium, None, error="시간 초과"), ("failure", "리뷰 불가: 시간 초과"))
+        self.assertEqual(gate(self.medium, None), "unreviewable")
 
     def test_reviewed_label_overrides(self):
-        self.assertEqual(gate({"grade": "high"}, None, reviewed=True)[0], "success")
+        self.assertEqual(gate({"grade": "high"}, None, reviewed=True), "reviewed")
+
+
+class LabelTest(unittest.TestCase):
+    def test_labels_follow_grade_and_state(self):
+        self.assertEqual(pipeline_labels({"grade": "high"}, "needs-review"), {"risk:high", "needs-review"})
+        self.assertEqual(pipeline_labels({"grade": "low"}, "mergeable"), {"risk:low"})
+        self.assertEqual(pipeline_labels({"grade": "high"}, "reviewed"), {"risk:high"})
+
+    def test_changes_replace_stale_pipeline_labels_only(self):
+        current = {"risk:high", "needs-review", "feature", "reviewed"}
+        add, remove = label_changes(current, {"risk:medium"})
+        self.assertEqual(add, {"risk:medium"})
+        self.assertEqual(remove, {"risk:high", "needs-review"})
 
 
 if __name__ == "__main__":
