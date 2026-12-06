@@ -25,6 +25,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("org.flywaydb:flyway-mysql")
 	implementation("io.github.openfeign.querydsl:querydsl-jpa:7.8")
+	implementation("com.rometools:rome:2.1.0")
 	annotationProcessor("io.github.openfeign.querydsl:querydsl-apt:7.8:jpa")
 	annotationProcessor("jakarta.persistence:jakarta.persistence-api")
 	runtimeOnly("com.mysql:mysql-connector-j")

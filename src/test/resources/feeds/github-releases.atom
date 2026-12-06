@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/spring-projects/spring-boot/releases</id>
+  <link type="text/html" rel="alternate" href="https://github.com/spring-projects/spring-boot/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/spring-projects/spring-boot/releases.atom"/>
+  <title>Release notes from spring-boot</title>
+  <updated>2026-11-19T21:54:01Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/6296790/v4.2.0</id>
+    <updated>2026-11-25T07:37:06Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/spring-projects/spring-boot/releases/tag/v4.2.0"/>
+    <title>v4.2.0</title>
+    <content type="html">&lt;h2&gt;⭐ New Features&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Refine forwarded header support &lt;a href=&quot;https://github.com/spring-projects/spring-boot/issues/52800&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/spring-projects/spring-boot/issues/52800/hovercard&quot;&gt;#52800&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Deprecate Apache Pulsar support &lt;a href=&quot;https://github.com/spring-projects/spring-boot/issues/52752&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/spring-projects/spring-boot/issues/52752/hovercard&quot;&gt;#52752&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;</content>
+    <author>
+      <name>spring-builds</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/1134463?s=60&amp;v=4"/>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/6296790/v4.1.3</id>
+    <updated>2026-11-19T22:01:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/spring-projects/spring-boot/releases/tag/v4.1.3"/>
+    <title>v4.1.3</title>
+    <content type="html">&lt;h2&gt;🐞 Bug Fixes&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;Properties migrator does not migrate some properties renamed in 4.0 &lt;a href=&quot;https://github.com/spring-projects/spring-boot/issues/52808&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/spring-projects/spring-boot/issues/52808/hovercard&quot;&gt;#52808&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Calls to JarUrlClassLoader.clearCache run the risk of &quot;zip closed&quot; exceptions &lt;a href=&quot;https://github.com/spring-projects/spring-boot/issues/52799&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/spring-projects/spring-boot/issues/52799/hovercard&quot;&gt;#52799&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Auto-configured PulsarTransactionManager is not customized by TransactionManagerCustomizers &lt;a href=&quot;https://github.com/spring-projects/spring-boot/issues/52782&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/spring-projects/spring-boot/issues/52782/hovercard&quot;&gt;#52782&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;InspectedContent records the wrong size when a writer writes a range of bytes &lt;a href=&quot;https://github.com/spring-projects/spring-boot/issues/52780&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/spring-projects/spring-boot/issues/52780/hovercard&quot;&gt;#52780&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;PostgreSQL database names in Docker Compose JDBC URLs are not URL encoded &lt;a href=&quot;https://github.com/spring-projects/spring-boot/issues/52778&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/spring-projects/spring-boot/issues/52778/hovercard&quot;&gt;#52778&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;Encoded AMQP URI values are not decoded when no port is specified &lt;a href=&quot;https://github.com/spring-projects/spring-boot/issues/52776&quot; data-hovercard-type=&quot;issue&quot; data-hovercard-url=&quot;/spring-projects/spring-boot/issues/52776/hovercard&quot;&gt;#52776&lt;/a&gt;&lt;/li&gt;</content>
+    <author>
+      <name>spring-builds</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/1134463?s=60&amp;v=4"/>
+  </entry>
+</feed>
