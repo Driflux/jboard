@@ -129,15 +129,24 @@ class GateTest(unittest.TestCase):
     def test_forbidden_files_block_even_when_reviewed(self):
         self.assertEqual(gate({"grade": "low"}, reviewed=True, forbidden=[".env"]), "forbidden")
 
+    def test_incomplete_file_list_is_not_overridden_by_reviewed(self):
+        self.assertEqual(gate({"grade": "low"}, "변경 파일 목록 불완전: 1/2개", reviewed=True, listed=False), "unreviewable")
+
 
 class ForbiddenFilesTest(unittest.TestCase):
     def test_secret_like_files_are_forbidden(self):
-        names = [".env", "deploy/.env.prod", "certs/server.pem", "tls.key", "keystore.p12", "app.jks", "id_rsa", "id_ed25519.pub"]
+        names = [".env", "deploy/.env.prod", ".envrc", "certs/server.PEM", "tls.key", "keystore.p12", "app.jks", "id_rsa", "id_ed25519"]
         self.assertEqual(forbidden_files([changed(name) for name in names]), names)
 
-    def test_example_env_and_ordinary_files_are_allowed(self):
-        names = [".env.example", "src/main/java/Key.java", "docs/env.md", "monkey.txt"]
+    def test_example_env_public_keys_and_ordinary_files_are_allowed(self):
+        names = [".env.example", "id_ed25519.pub", "src/main/java/Key.java", "docs/env.md", "monkey.txt"]
         self.assertEqual(forbidden_files([changed(name) for name in names]), [])
+
+    def test_renaming_from_or_to_a_secret_name_is_forbidden(self):
+        to_secret = dict(changed(".env", previous="notes.txt"), status="renamed")
+        from_secret = dict(changed("notes.txt", previous=".env"), status="renamed")
+        self.assertEqual(forbidden_files([to_secret]), [".env"])
+        self.assertEqual(forbidden_files([from_secret]), [".env"])
 
     def test_removing_a_secret_file_is_allowed(self):
         removed = dict(changed(".env"), status="removed")

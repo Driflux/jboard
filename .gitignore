@@ -19,6 +19,8 @@ bin/
 *.keystore
 id_rsa*
 id_ed25519*
+!*.pub
+.envrc
 
 .claude/settings.local.json
 .chat/

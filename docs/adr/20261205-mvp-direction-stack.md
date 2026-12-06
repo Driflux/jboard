@@ -161,7 +161,9 @@ PR #17(feature/9-codex)은 닫고 코드는 태그 `archive/9-codex-ci`(원격 �
 
 | 결정 | 이유 |
 |---|---|
-| PR에 `.env`·`.env.*`(`.env.example` 제외), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*` 파일이 추가·수정되면 `risk-gate`를 `forbidden`(failure)으로 막는다. `reviewed` 라벨보다 먼저 판단해 관리자도 통과시킬 수 없다 | 비밀값은 어떤 경우에도 공개 저장소에 올리지 않는다는 사용자 결정. 한 번 올라간 값은 머지 전이라도 PR 브랜치에 남으므로 막는 것은 머지가 아니라 마지막 방어선이다 |
+| PR에 `.env`·`.env.*`(`.env.example` 제외), `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`(`*.pub` 제외) 파일이 추가·수정되거나 이름 변경의 전후 경로에 있으면(대소문자 무시) `risk-gate`를 `forbidden`(failure)으로 막는다. `reviewed` 라벨보다 먼저 판단해 관리자도 통과시킬 수 없다 | 비밀값은 어떤 경우에도 공개 저장소에 올리지 않는다는 사용자 결정. 한 번 올라간 값은 머지 전이라도 PR 브랜치에 남으므로 막는 것은 머지가 아니라 마지막 방어선이다 |
+| 변경 파일 목록이 PR의 `changed_files`보다 적으면 `reviewed` 라벨로도 통과하지 않는다 | 받지 못한 파일에 금지 파일이 있을 수 있다 (Codex 리뷰 1회차 지적) |
+| 공개 인증서도 `.pem`이면 막는다. 공개 키는 `.pub`, 인증서는 `.crt`로 둔다 | 이름만으로 공개·비밀을 가릴 수 없어 막는 쪽을 택함 |
 | 파일 삭제는 막지 않는다 | 잘못 올라간 파일을 지우는 PR은 통과해야 한다. 이미 노출된 값은 폐기·재발급해야 한다 |
-| 같은 패턴을 `.gitignore`에도 넣고, GitHub secret scanning push protection을 켠다 | 판정기는 파일 이름만 본다. 일반 파일 안에 들어간 키 문자열은 push protection이 push 단계에서 막는다. 판정기는 PR 단계, `.gitignore`는 커밋 단계를 맡는 세 겹 방어 |
+| 같은 패턴을 `.gitignore`에도 넣고, GitHub secret scanning push protection을 켠다 | 판정기는 파일 이름만 본다. 일반 파일 안에 들어간 키 문자열 중 GitHub가 아는 형식은 push protection이 push 단계에서 막는다(모든 문자열을 보장하지는 않음). 판정기는 PR 단계, `.gitignore`는 커밋 단계를 맡는 세 겹 방어 |
 | 별도 라벨을 만들지 않는다 | 고정 코멘트와 실패한 `risk-gate` 설명("비밀값 파일 포함")으로 충분하고, 머지를 막는 것은 필수 검사다 |

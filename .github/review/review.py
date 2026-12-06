@@ -44,9 +44,9 @@ PIPELINE_LABELS = {f"risk:{grade}" for grade in GRADE_SIGNAL} | STATE_LABELS
 
 PIPELINE_PATTERNS = (".github/*", "REVIEW.md")
 FORBIDDEN_NAMES = (
-    ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_ed25519*",
+    ".env", ".env.*", ".envrc", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_ed25519*",
 )
-ALLOWED_NAMES = (".env.example",)
+ALLOWED_NAMES = (".env.example", "*.pub")
 SENSITIVE_PATTERNS = (
     "*/db/migration/*",
     "build.gradle.kts",
@@ -177,17 +177,30 @@ def unseen_changes(pr, files):
     return None
 
 
+def secret_like(path):
+    name = os.path.basename(path).lower()
+    return matches(name, FORBIDDEN_NAMES) and not matches(name, ALLOWED_NAMES)
+
+
 def forbidden_files(files):
-    names = [f["filename"] for f in files if f.get("status") != "removed"]
-    return [
-        path for path in names
-        if matches(os.path.basename(path), FORBIDDEN_NAMES) and not matches(os.path.basename(path), ALLOWED_NAMES)
+    paths = [
+        path
+        for f in files if f.get("status") != "removed"
+        for path in (f["filename"], f.get("previous_filename") if f.get("status") == "renamed" else None)
+        if path
     ]
+    return [path for path in paths if secret_like(path)]
 
 
-def gate(risk, unseen=None, *, reviewed=False, forbidden=()):
+def files_listed(pr, files):
+    return len(files) == pr["changed_files"]
+
+
+def gate(risk, unseen=None, *, reviewed=False, forbidden=(), listed=True):
     if forbidden:
         return "forbidden"
+    if not listed:
+        return "unreviewable"
     if reviewed:
         return "reviewed"
     if unseen:
@@ -423,7 +436,7 @@ def review_pull_request(github, number, head, post, action="", label=""):
         print(f"판정 중 PR 입력이 바뀌어 {head[:7]} 판정을 게시하지 않습니다")
         return
     forbidden = forbidden_files(files)
-    state = gate(risk, unseen, reviewed=reviewed, forbidden=forbidden)
+    state = gate(risk, unseen, reviewed=reviewed, forbidden=forbidden, listed=files_listed(pr, files))
     status, description = STATE_STATUS[state]
     add, remove = label_changes({item["name"] for item in pr["labels"]}, pipeline_labels(risk, state))
     body = render(risk, unseen, state, head, forbidden)
