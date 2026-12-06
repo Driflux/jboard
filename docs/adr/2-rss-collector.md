@@ -89,3 +89,14 @@ related:
 | 검증자는 출처 단위로 하나만 두고, 리다이렉트 목적지가 바뀌어도 같은 값을 보냄 | 검증자를 응답 URI에 묶으려면 컬럼이 더 필요함. 목적지가 바뀌었는데 ETag가 우연히 같을 가능성은 낮음. 필요하면 출처 상태(#5)에서 주소 이전과 함께 다룸 |
 
 남은 위험(DNS 리바인딩): 주소 검사와 `HttpClient`의 연결은 각자 이름을 해석한다. JDK 25 `HttpClient`는 프록시가 없으면 `new InetSocketAddress(host, port)`로, 즉 `InetAddress.getByName`으로 해석하므로(JDK 소스 `HttpRequestImpl.getAddress`) 주소 검사가 채운 JVM DNS 캐시(`networkaddress.cache.ttl`, 기본 30초)를 그대로 쓴다. 검사 직후 캐시가 만료되는 순간에만 다른 주소로 연결될 수 있다. 운영에서 `networkaddress.cache.ttl`을 0으로 두지 않는다. 연결 주소를 요청마다 고정하려면 `HttpClient` 대신 다른 HTTP 클라이언트나 검사 프록시가 필요하고, 이는 설계(JDK `HttpClient`)를 바꾸는 결정이라 관리자에게 넘긴다.
+## Follow-up (2026-12-07, 피드 파싱과 중복 없는 저장)
+
+| Decision | Reason |
+|---|---|
+| link는 피드 URL 기준으로 절대 주소로 바꾸고 http·https만 받음. guid가 없으면 바꾼 link를 guid로 씀. link가 없거나 웹 주소가 아니거나 guid·link가 2,048자를 넘는 글은 저장하지 않음 | `item.guid`·`link`는 NOT NULL이고 중복 판정의 기준. 상대 링크를 그대로 두면 다른 출처의 같은 경로가 전역 `link_hash`에서 충돌함 (Codex 리뷰 1회차 지적). 리다이렉트 뒤의 최종 주소가 아니라 등록된 피드 URL을 기준으로 함. 쿼리만 있는 상대 링크는 가져오기의 `Location` 처리와 같은 `RelativeUri`로 RFC 3986대로 해석 (Codex 리뷰 2회차 지적) |
+| 제목·요약은 HTML을 걷어낸 평문으로 500자, 작성자는 255자에서 자름. 제목이 비면 link를 제목으로 씀 | 컬럼 길이에 맞춰 저장 실패를 막음. 글 목록에 빈 제목을 두지 않음 |
+| HTML 제거는 jsoup 없이 `PlainText`로: 입력을 한 번만 앞으로 읽는 스캐너. 따옴표 안의 `>`를 인식하고, script·style 내용과 주석을 버리고, 블록 태그는 공백, 인라인 태그는 빈 문자열, 기본 엔티티와 숫자 엔티티를 해제. 결과가 상한 길이에 닿으면 멈춤 | 설계에 없는 의존성을 늘리지 않음. 처음 쓴 정규식은 닫히지 않은 태그에서 같은 구간을 반복 검사해 최대 5MB 입력의 CPU 시간을 제한하지 못함 (Codex 리뷰 1회차 지적). 출력은 `th:text`로 이스케이프되므로(R-02) 요약은 미리보기 용도면 충분함 |
+| 제목은 피드가 HTML이라고 밝힌 경우에만, 요약은 Atom이 `type="text"`라고 밝힌 경우를 빼고 마크업 제거와 엔티티 해제를 함. 평문은 공백과 길이만 정리 | RSS 제목은 평문이라 `List<String>` 같은 제목이 지워지면 안 됨. 평문에 문자 그대로 쓴 `&amp;`도 그대로 둠 (Codex 리뷰 2회차 지적). RSS 설명은 관례상 HTML |
+| Rome의 `setAllowDoctypes(false)`로 DOCTYPE이 있는 문서는 통째로 거부 | 외부 엔티티(XXE)와 엔티티 확장 공격을 DOCTYPE 단계에서 막음. RSS·Atom에는 DOCTYPE이 필요 없음 |
+| 저장은 출처별 guid 해시와 전체 link 해시를 한 번씩 조회한 뒤 글 순서대로, 저장에 성공한 글의 해시만 이후 판정에 더함. 글마다 `REQUIRES_NEW` 트랜잭션으로 저장하고 유니크 위반(`ConstraintKind.UNIQUE`)만 건너뛰며 다른 제약 위반은 그대로 던짐 | 한 트랜잭션에서 제약 위반이 나면 나머지 글까지 롤백됨. 호출자가 트랜잭션을 열었어도 그 트랜잭션을 롤백 전용으로 만들지 않음. 먼저 피드 안 중복을 지우면 DB 중복으로 건너뛸 글이 저장할 수 있었던 글을 가림 (Codex 리뷰 1회차 지적). 출처 삭제 같은 외래 키 위반을 조용히 삼키지 않음 |
+| 파서 테스트 샘플은 실제 피드(GitHub releases Atom, AWS Architecture Blog RSS 2.0, Debian News RSS 1.0)를 받아 글 2개로 줄인 것 | 설계의 "실제 피드 샘플로 만든 파서 테스트" |

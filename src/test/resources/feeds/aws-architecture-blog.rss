@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:slash="http://purl.org/rss/1.0/modules/slash/" xmlns:sy="http://purl.org/rss/1.0/modules/syndication/" xmlns:wfw="http://wellformedweb.org/CommentAPI/" version="2.0">
+
+<channel>
+	<title>AWS Architecture Blog</title>
+	<atom:link href="https://aws.amazon.com/blogs/architecture/feed/" rel="self" type="application/rss+xml"/>
+	<link>https://aws.amazon.com/blogs/architecture/</link>
+	<description>Just another Amazon Web Services site</description>
+	<lastBuildDate>Fri, 20 Nov 2026 18:49:05 +0000</lastBuildDate>
+	<language>en-US</language>
+	<sy:updatePeriod>
+	hourly	</sy:updatePeriod>
+	<sy:updateFrequency>
+	1	</sy:updateFrequency>
+	
+	<item>
+		<title>How Bee implemented Zero Operator Access for personal AI on AWS</title>
+		<link>https://aws.amazon.com/blogs/architecture/how-bee-implemented-zero-operator-access-for-personal-ai-on-aws/</link>
+		
+		<dc:creator><![CDATA[Gopinath Jagadesan]]></dc:creator>
+		<pubDate>Fri, 20 Nov 2026 18:49:05 +0000</pubDate>
+				<category><![CDATA[Customer Solutions]]></category>
+		<guid isPermaLink="false">5b03aa6a8c737324eeee9c9c1c0fa27b1753a9d9</guid>
+
+					<description>Bee, an Amazon company, built a personal AI wearable with no mechanism for operators (Bee engineers, other Amazon employees, or AWS infrastructure operators) to access customer data. Learn how Bee uses Amazon EC2 instance attestation and the AWS Nitro System to achieve Zero Operator Access (ZOA).</description>
+										
+					
+		
+		
+			</item>
+		<item>
+		<title>AI coding agents on Amazon EC2 Mac: How Cognition scales Devin for macOS</title>
+		<link>https://aws.amazon.com/blogs/architecture/ai-coding-agents-on-amazon-ec2-mac-how-cognition-scales-devin-for-macos/</link>
+		
+		<dc:creator><![CDATA[Adam Hesch]]></dc:creator>
+		<pubDate>Fri, 20 Nov 2026 01:10:14 +0000</pubDate>
+				<category><![CDATA[Advanced (300)]]></category>
+		<category><![CDATA[Amazon EC2 Mac Instances]]></category>
+		<category><![CDATA[Compute]]></category>
+		<category><![CDATA[Customer Solutions]]></category>
+		<guid isPermaLink="false">608b9718cd78d7bad53e16258b6eececc17f4117</guid>
+
+					<description>Cognition gave its AI software engineer, Devin, a cloud Mac. Each Devin session gets a fresh macOS VM on Amazon EC2 Mac bare metal hosts, so Devin can build, run, and test iOS and macOS apps. Learn how Cognition built it with disk snapshots, a user-space network gateway, prepared guest images, and accessibility-based control.</description>
+										
+					
+		
+		<enclosure length="5723684" type="video/mp4" url="https://d2908q01vomqb2.cloudfront.net/artifacts/DBSBlogs/ARCHBLOG-1783/session.mp4"/>
+
+			</item>
+	</channel>
+</rss>
