@@ -89,7 +89,7 @@ related:
 | 검증자는 출처 단위로 하나만 두고, 리다이렉트 목적지가 바뀌어도 같은 값을 보냄 | 검증자를 응답 URI에 묶으려면 컬럼이 더 필요함. 목적지가 바뀌었는데 ETag가 우연히 같을 가능성은 낮음. 필요하면 출처 상태(#5)에서 주소 이전과 함께 다룸 |
 
 남은 위험(DNS 리바인딩): 주소 검사와 `HttpClient`의 연결은 각자 이름을 해석한다. JDK 25 `HttpClient`는 프록시가 없으면 `new InetSocketAddress(host, port)`로, 즉 `InetAddress.getByName`으로 해석하므로(JDK 소스 `HttpRequestImpl.getAddress`) 주소 검사가 채운 JVM DNS 캐시(`networkaddress.cache.ttl`, 기본 30초)를 그대로 쓴다. 검사 직후 캐시가 만료되는 순간에만 다른 주소로 연결될 수 있다. 운영에서 `networkaddress.cache.ttl`을 0으로 두지 않는다. 연결 주소를 요청마다 고정하려면 `HttpClient` 대신 다른 HTTP 클라이언트나 검사 프록시가 필요하고, 이는 설계(JDK `HttpClient`)를 바꾸는 결정이라 관리자에게 넘긴다.
-## Follow-up (2026-12-07, 피드 파싱과 중복 없는 저장)
+## Follow-up (2026-12-07, PR #25 피드 파싱과 중복 없는 저장)
 
 | Decision | Reason |
 |---|---|
