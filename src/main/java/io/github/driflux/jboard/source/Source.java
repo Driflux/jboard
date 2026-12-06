@@ -15,6 +15,12 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Entity
 public class Source {
 
+	private static final int MAX_ETAG_LENGTH = 512;
+
+	private static final int MAX_LAST_MODIFIED_LENGTH = 64;
+
+	private static final int MAX_ERROR_LENGTH = 1000;
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
@@ -61,8 +67,69 @@ public class Source {
 		this.nextFetchAt = nextFetchAt;
 	}
 
+	public void recordFetched(Instant now, String receivedEtag, String receivedLastModified, Instant next) {
+		this.etag = fitsOrNull(receivedEtag, MAX_ETAG_LENGTH);
+		this.lastModified = fitsOrNull(receivedLastModified, MAX_LAST_MODIFIED_LENGTH);
+		recordSuccess(now, next);
+	}
+
+	public void recordNotModified(Instant now, String receivedEtag, String receivedLastModified, Instant next) {
+		if (receivedEtag != null) {
+			this.etag = fitsOrNull(receivedEtag, MAX_ETAG_LENGTH);
+		}
+		if (receivedLastModified != null) {
+			this.lastModified = fitsOrNull(receivedLastModified, MAX_LAST_MODIFIED_LENGTH);
+		}
+		recordSuccess(now, next);
+	}
+
+	private void recordSuccess(Instant now, Instant next) {
+		this.consecutiveFailures = 0;
+		this.lastSuccessAt = now;
+		this.lastError = null;
+		this.nextFetchAt = next;
+	}
+
+	public void recordFailure(String error, Instant next) {
+		this.consecutiveFailures++;
+		this.lastError = error.length() > MAX_ERROR_LENGTH ? error.substring(0, MAX_ERROR_LENGTH) : error;
+		this.nextFetchAt = next;
+	}
+
+	private static String fitsOrNull(String value, int maxLength) {
+		return value != null && value.length() <= maxLength ? value : null;
+	}
+
 	public Long getId() {
 		return id;
+	}
+
+	public String getFeedUrl() {
+		return feedUrl;
+	}
+
+	public String getEtag() {
+		return etag;
+	}
+
+	public String getLastModified() {
+		return lastModified;
+	}
+
+	public Instant getNextFetchAt() {
+		return nextFetchAt;
+	}
+
+	public int getConsecutiveFailures() {
+		return consecutiveFailures;
+	}
+
+	public Instant getLastSuccessAt() {
+		return lastSuccessAt;
+	}
+
+	public String getLastError() {
+		return lastError;
 	}
 
 }

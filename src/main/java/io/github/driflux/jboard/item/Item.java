@@ -76,6 +76,10 @@ public class Item {
 		return linkHash;
 	}
 
+	public String getTitle() {
+		return title;
+	}
+
 	public String getLink() {
 		return link;
 	}
