@@ -1,0 +1,209 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "intent",
+    "architecture",
+    "tests",
+    "findings",
+    "risk_raise",
+    "human_review"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string"
+    },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "signal",
+        "note"
+      ],
+      "properties": {
+        "signal": {
+          "type": "string",
+          "enum": [
+            "green",
+            "orange"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "architecture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "signal",
+        "note"
+      ],
+      "properties": {
+        "signal": {
+          "type": "string",
+          "enum": [
+            "green",
+            "orange"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "signal",
+        "note"
+      ],
+      "properties": {
+        "signal": {
+          "type": "string",
+          "enum": [
+            "green",
+            "orange"
+          ]
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "line",
+          "severity",
+          "rule",
+          "body"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocking",
+              "suggestion",
+              "minor"
+            ]
+          },
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "risk_raise": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "grade",
+        "reason"
+      ],
+      "properties": {
+        "grade": {
+          "type": "string",
+          "enum": [
+            "none",
+            "medium",
+            "high"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "human_review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "why",
+        "focus",
+        "checklist",
+        "manual_checks",
+        "impact",
+        "rollback"
+      ],
+      "properties": {
+        "why": {
+          "type": "string"
+        },
+        "focus": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "line",
+              "reason"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rule",
+              "item"
+            ],
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "item": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "manual_checks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "impact": {
+          "type": "string"
+        },
+        "rollback": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

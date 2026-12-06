@@ -13,6 +13,7 @@ bin/
 !.env.example
 
 .claude/settings.local.json
+.chat/
 
 __pycache__/
 
