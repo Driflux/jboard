@@ -97,6 +97,7 @@ class UnseenChangesTest(unittest.TestCase):
             "바이너리": dict(files=[{"filename": "logo.png", "status": "modified", "additions": 0, "deletions": 0, "changes": 0}]),
             "파일 목록 상한": dict(files=[changed("a.py")], changed_files=3001),
             "patch 줄 수 불일치": dict(files=[{"filename": "a.py", "additions": 2, "deletions": 0, "patch": "@@ -1 +1,2 @@\n a\n+b"}]),
+            "hunk 없는 patch": dict(files=[{"filename": "a.py", "additions": 0, "deletions": 0, "patch": "malformed"}]),
             "hunk 범위 미달": dict(files=[{"filename": "a.py", "additions": 1, "deletions": 0, "patch": "@@ -1,2 +1,3 @@\n a\n+b"}]),
         }
         for name, case in cases.items():
@@ -178,7 +179,7 @@ class EventFilterTest(unittest.TestCase):
 
 
 class ReviewedLabelTest(unittest.TestCase):
-    verdict = {"input": ["abc", "dev", "b1", "제목", "본문"], "state": "needs-review", "approval": None}
+    verdict = {"input": ["abc", "dev"], "state": "needs-review", "approval": None}
     approved = {**verdict, "state": "reviewed", "approval": 11}
     approval = {"id": 11, "created_at": "2026-12-06T10:00:00Z"}
     pr = {"head": {"sha": "abc"}, "base": {"ref": "dev", "sha": "b1"}, "title": "다른 제목", "body": "다른 본문"}
@@ -202,16 +203,20 @@ class ReviewedLabelTest(unittest.TestCase):
         self.assertFalse(accept_reviewed("labeled", {"id": 11}, self.verdict, self.before, self.pr))
 
     def test_approval_is_tied_to_labeling_event(self):
-        self.assertFalse(accept_reviewed("edited", {**self.approval, "id": 12}, self.approved, self.before, self.pr))
-        self.assertFalse(accept_reviewed("edited", {"id": None}, {**self.approved, "approval": None}, self.before, self.pr))
+        self.assertFalse(accept_reviewed("edited", {**self.approval, "id": 12}, self.approved, self.after, self.pr))
+        self.assertFalse(accept_reviewed("edited", {"id": None}, {**self.approved, "approval": None}, self.after, self.pr))
 
     def test_new_admin_labeling_can_reapprove_same_diff(self):
         self.assertTrue(accept_reviewed("labeled", {**self.approval, "id": 12}, self.approved, self.before, self.pr))
 
-    def test_base_change_drops_approval(self):
-        moved = {**self.pr, "base": {"ref": "dev", "sha": "b2"}}
+    def test_base_branch_change_drops_approval(self):
+        moved = {**self.pr, "base": {"ref": "main", "sha": "m1"}}
         self.assertFalse(accept_reviewed("edited", self.approval, self.approved, self.before, moved))
         self.assertFalse(accept_reviewed("labeled", self.approval, self.verdict, self.before, moved))
+
+    def test_base_branch_advance_keeps_approval(self):
+        advanced = {**self.pr, "base": {"ref": "dev", "sha": "b2"}}
+        self.assertTrue(accept_reviewed("edited", self.approval, self.approved, self.after, advanced))
 
     def test_admin_label_after_head_verdict_is_accepted(self):
         self.assertTrue(accept_reviewed("labeled", self.approval, self.verdict, self.before, self.pr))
@@ -226,12 +231,16 @@ class ReviewedLabelTest(unittest.TestCase):
     def test_new_push_drops_label(self):
         self.assertFalse(accept_reviewed("synchronize", self.approval, self.approved, self.before, self.pr))
 
-    def test_other_events_keep_only_approved_head(self):
+    def test_approved_head_is_kept_on_other_events(self):
         for action in ("edited", "unlabeled", "labeled"):
             with self.subTest(action=action):
                 self.assertTrue(accept_reviewed(action, self.approval, self.approved, self.after, self.pr))
-        self.assertFalse(accept_reviewed("edited", self.approval, self.verdict, self.before, self.pr))
-        self.assertFalse(accept_reviewed("unlabeled", self.approval, self.verdict, self.before, self.pr))
+
+    def test_label_after_verdict_is_accepted_when_labeled_run_was_cancelled(self):
+        for action in ("edited", "reopened", "ready_for_review"):
+            with self.subTest(action=action):
+                self.assertTrue(accept_reviewed(action, self.approval, self.verdict, self.before, self.pr))
+                self.assertFalse(accept_reviewed(action, self.approval, self.verdict, self.after, self.pr))
 
     def test_admin_permission(self):
         class Permissions:
@@ -249,12 +258,16 @@ class ReviewedLabelTest(unittest.TestCase):
 
 
 class VerdictDataTest(unittest.TestCase):
-    key = ["abc", "dev", "b1", "제목", "주석 끝 --> 이후"]
+    key = ["abc", "dev"]
 
     def test_round_trip_for_same_head(self):
         body = with_verdict(f"{MARKER}\n본문", verdict_data(self.key, "reviewed", 11))
-        self.assertNotIn("이후 -->", body)
         self.assertEqual(stored_verdict(body, "abc"), {"input": self.key, "state": "reviewed", "approval": 11})
+
+    def test_comment_end_in_values_is_escaped(self):
+        data = verdict_data(["abc", "feature/a-->b"], "mergeable", None)
+        self.assertEqual(data.count("-->"), 1)
+        self.assertEqual(stored_verdict(f"x\n{data}", "abc")["input"], ["abc", "feature/a-->b"])
 
     def test_only_trailing_marker_is_read(self):
         fake = verdict_data(self.key, "reviewed", 11)
@@ -277,6 +290,7 @@ class VerdictDataTest(unittest.TestCase):
             "approval 문자열": (body(approval="11"), "abc"),
             "approval 불리언": (body(approval=True), "abc"),
             "예전 형식": ('x\n<!-- jboard-review-verdict {"input":["abc","dev","b1","t","b"],"state":"mergeable","approval":null,"outcome":{}} -->', "abc"),
+            "예전 input": ('x\n<!-- jboard-review-verdict {"input":["abc","dev","b1","t","b"],"state":"mergeable","approval":null} -->', "abc"),
             "JSON 아님": ("x\n<!-- jboard-review-verdict {x -->", "abc"),
         }
         for name, (text, head) in cases.items():
@@ -299,11 +313,10 @@ class AutoMergeTest(unittest.TestCase):
 
 
 class FakeGitHub:
-    def __init__(self, files, later_body="본문", later_base="b1", labels=(), events=(), admins=(), comments=(),
-                 graphql_error=None, changed_files=None):
+    def __init__(self, files, later=None, labels=(), events=(), admins=(), comments=(), graphql_error=None,
+                 changed_files=None):
         self.files = files
-        self.later_body = later_body
-        self.later_base = later_base
+        self.later = later or {}
         self.labels = list(labels)
         self.events = list(events)
         self.admins = set(admins)
@@ -313,12 +326,13 @@ class FakeGitHub:
         self.pr_reads = 0
         self.calls = []
 
-    def pr(self, body, base):
+    def pr(self):
+        later = self.later if self.pr_reads > 1 else {}
         return {
             "head": {"sha": "abc"},
-            "base": {"ref": "dev", "sha": base, "repo": {"default_branch": "dev"}},
+            "base": {"ref": later.get("base_ref", "dev"), "sha": later.get("base_sha", "b1")},
             "title": "제목",
-            "body": body,
+            "body": later.get("body", "본문"),
             "labels": [{"name": name} for name in self.labels],
             "changed_files": self.changed_files,
             "number": 7,
@@ -330,8 +344,7 @@ class FakeGitHub:
         self.calls.append((method, path, body))
         if path == "/pulls/7":
             self.pr_reads += 1
-            first = self.pr_reads == 1
-            return self.pr("본문" if first else self.later_body, "b1" if first else self.later_base)
+            return self.pr()
         if path.startswith("/issues/7/comments") and method == "POST":
             return {"html_url": "https://example.com/c"}
         if path.startswith("/issues/comments/") and method == "PATCH":
@@ -376,8 +389,8 @@ class PublishTest(unittest.TestCase):
     def run_with(self, github, action="", label=""):
         review_module.review_pull_request(github, 7, "abc", True, action, label)
 
-    def sticky(self, state, body="본문", updated_at="2026-12-06T09:00:00Z", approval=None, base="b1"):
-        key = ["abc", "dev", base, "제목", body]
+    def sticky(self, state, updated_at="2026-12-06T09:00:00Z", approval=None, base_ref="dev"):
+        key = ["abc", base_ref]
         approval = 11 if state == "reviewed" and approval is None else approval
         text = with_verdict(f"{MARKER}\n이전 판정", verdict_data(key, state, approval))
         return {"id": 1, "user": {"login": "github-actions[bot]"}, "body": text, "updated_at": updated_at}
@@ -385,14 +398,14 @@ class PublishTest(unittest.TestCase):
     def labeled(self, login, created_at="2026-12-06T10:00:00Z", event_id=11):
         return {"id": event_id, "event": "labeled", "label": {"name": "reviewed"}, "actor": {"login": login}, "created_at": created_at}
 
-    def test_low_risk_is_success_after_pending_and_enables_auto_merge(self):
+    def test_low_risk_enables_auto_merge_before_success(self):
         github = FakeGitHub(self.docs)
         self.run_with(github)
         self.assertEqual(github.statuses(), ["pending", "success"])
         variables = {"pullRequestId": "PR_node", "expectedHeadOid": "abc"}
         self.assertEqual(github.auto_merge_calls(), [("GRAPHQL", review_module.ENABLE_AUTO_MERGE, variables)])
         success = max(i for i, call in enumerate(github.calls) if call[1] == "/statuses/abc")
-        self.assertLess(success, github.calls.index(github.auto_merge_calls()[0]))
+        self.assertGreater(success, github.calls.index(github.auto_merge_calls()[0]))
         self.assertEqual(stored_verdict(github.last_comment(), "abc")["state"], "mergeable")
 
     def test_medium_risk_needs_review_without_auto_merge(self):
@@ -408,16 +421,18 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(github.statuses(), ["pending", "failure"])
         self.assertIn("변경 파일 목록 불완전: 1/2개", github.last_comment())
 
-    def test_body_change_during_judgment_skips_publishing(self):
-        github = FakeGitHub(self.docs, later_body="바뀐 본문")
+    def test_base_branch_change_during_judgment_skips_publishing(self):
+        github = FakeGitHub(self.docs, later={"base_ref": "main"})
         self.run_with(github)
         self.assertEqual(github.statuses(), ["pending"])
         self.assertEqual(github.auto_merge_calls(), [])
 
-    def test_base_advance_during_judgment_skips_publishing(self):
-        github = FakeGitHub(self.docs, later_base="b2")
-        self.run_with(github)
-        self.assertEqual(github.statuses(), ["pending"])
+    def test_base_advance_or_body_edit_during_judgment_still_publishes(self):
+        for later in ({"base_sha": "b2"}, {"body": "바뀐 본문"}):
+            with self.subTest(later=later):
+                github = FakeGitHub(self.docs, later=later)
+                self.run_with(github)
+                self.assertEqual(github.statuses(), ["pending", "success"])
 
     def test_empty_auto_merge_result_is_logged_as_failure(self):
         github = FakeGitHub(self.docs)
@@ -472,7 +487,7 @@ class PublishTest(unittest.TestCase):
     def test_label_after_base_change_is_rejected(self):
         github = FakeGitHub(
             self.code, labels=["reviewed"], events=[self.labeled("boss")], admins={"boss"},
-            comments=[self.sticky("needs-review", base="b0")],
+            comments=[self.sticky("needs-review", base_ref="main")],
         )
         self.run_with(github, action="labeled", label="reviewed")
         self.assertEqual(github.removed(), ["reviewed"])
@@ -491,10 +506,19 @@ class PublishTest(unittest.TestCase):
     def test_approved_head_stays_reviewed_on_edit(self):
         github = FakeGitHub(
             self.code, labels=["reviewed", "risk:medium"], events=[self.labeled("boss")], admins={"boss"},
-            comments=[self.sticky("reviewed", body="이전 본문")],
+            comments=[self.sticky("reviewed")],
         )
         self.run_with(github, action="edited")
         self.assertEqual(github.removed(), [])
+        self.assertEqual(github.statuses(), ["pending", "success"])
+
+    def test_edit_after_cancelled_label_run_accepts_admin_label(self):
+        github = FakeGitHub(
+            self.code, labels=["reviewed", "needs-review", "risk:medium"], events=[self.labeled("boss")],
+            admins={"boss"}, comments=[self.sticky("needs-review")],
+        )
+        self.run_with(github, action="edited")
+        self.assertEqual(github.removed(), ["needs-review"])
         self.assertEqual(github.statuses(), ["pending", "success"])
 
     def test_removed_label_recomputes_state(self):
@@ -528,8 +552,8 @@ class PublishTest(unittest.TestCase):
         )
         original = github.pr
 
-        def pr_without_label_later(body, base):
-            value = original(body, base)
+        def pr_without_label_later():
+            value = original()
             if github.pr_reads >= 3:
                 value["labels"] = []
             return value

@@ -104,8 +104,11 @@ def hunks(patch):
 
 
 def patch_matches(patch, additions, deletions):
+    parsed = hunks(patch)
+    if not parsed:
+        return False
     added = deleted = 0
-    for hunk in hunks(patch):
+    for hunk in parsed:
         old, new = hunk["old"], hunk["new"]
         for text in hunk["lines"]:
             if text.startswith("+"):
@@ -209,12 +212,12 @@ def last_reviewed_labeling(events):
 def accept_reviewed(action, approval, stored, verdict_at, pr):
     if action == "synchronize" or approval is None or stored is None:
         return False
-    if stored["input"][:3] != list(review_input(pr))[:3]:
+    if stored["input"] != list(review_input(pr)):
         return False
     if stored["state"] == "reviewed" and stored["approval"] is not None and stored["approval"] == approval.get("id"):
         return True
     labeled_at = approval.get("created_at") or ""
-    return action == "labeled" and bool(verdict_at) and bool(labeled_at) and verdict_at < labeled_at
+    return bool(verdict_at) and bool(labeled_at) and verdict_at < labeled_at
 
 
 def should_enable_auto_merge(state, pr):
@@ -243,7 +246,7 @@ def stored_verdict(body, head):
     if not isinstance(data, dict) or set(data) != {"input", "state", "approval"}:
         return None
     key, state, approval = data["input"], data["state"], data["approval"]
-    if not (isinstance(key, list) and len(key) == 5 and key[0] == head and isinstance(state, str)):
+    if not (isinstance(key, list) and len(key) == 2 and key[0] == head and isinstance(state, str)):
         return None
     if not isinstance(approval, (int, type(None))) or isinstance(approval, bool):
         return None
@@ -359,7 +362,7 @@ def enable_auto_merge(github, pr):
 
 
 def review_input(pr):
-    return pr["head"]["sha"], pr["base"]["ref"], pr["base"]["sha"], pr["title"], pr.get("body")
+    return pr["head"]["sha"], pr["base"]["ref"]
 
 
 def input_unchanged(github, number, pr):
@@ -421,9 +424,9 @@ def review_pull_request(github, number, head, post, action="", label=""):
     if status == "success" and not approval_unchanged(github, number, pr, approval):
         print(f"게시 중 PR 입력이나 reviewed 라벨이 바뀌어 {head[:7]} 성공 상태를 기록하지 않습니다")
         return
-    set_status(github, head, status, description, comment["html_url"])
     if should_enable_auto_merge(state, pr):
         enable_auto_merge(github, pr)
+    set_status(github, head, status, description, comment["html_url"])
 
 
 def main(argv=None):
