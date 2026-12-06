@@ -68,3 +68,24 @@ related:
 | `spring.jpa.hibernate.ddl-auto=validate` | 스키마는 Flyway가 만들고, Hibernate는 엔티티가 스키마와 맞는지 시작할 때 확인 |
 | 시각은 `Instant` ↔ `DATETIME(6)`, `hibernate.jdbc.time_zone=UTC` | 서버 시간대와 무관하게 UTC로 저장 |
 | `spring-boot-starter-jdbc`는 남김 | `spring-boot-starter-data-jpa`가 의존성으로 함께 가져오므로 빼도 동작은 같음. 최소 변경을 택함 |
+
+## Follow-up (2026-12-07, 피드 가져오기)
+
+| Decision | Reason |
+|---|---|
+| 가져오기 결과는 `FetchResult` sealed 타입(`Fetched`, `NotModified`, `Failed`)으로 돌려줌. 실패는 예외가 아니라 값이고 `Failed`는 사유 문자열과 `Retry-After`를 가짐 | 실패는 수집의 정상 결과. 스케줄러는 세 경우를 `switch`로 빠짐없이 처리하고, 사유는 `last_error`에 그대로 남김 |
+| 성공은 200만. 그 밖의 2xx와 3xx(리다이렉트 제외), 4xx, 5xx는 실패. `Retry-After`는 429·503에서만 읽고 초 단위와 HTTP 날짜를 모두 받음 | 설계의 "429·503의 Retry-After는 따른다" |
+| 차단 대상: `InetAddress`의 any-local, 루프백, 링크 로컬, 사설(site-local), 멀티캐스트에 더해 IPv6 ULA(`fc00::/7`)와 공유 주소 공간(`100.64.0.0/10`) | JDK의 site-local은 IPv4 사설 대역과 폐기된 `fec0::/10`만 잡음. `100.64.0.0/10`은 통신사 NAT와 Tailscale 같은 사설 망이 씀 |
+| 호스트가 여러 IP로 풀리면 하나라도 차단 대상이면 요청하지 않음 | 일부만 공개 주소인 이름으로 내부망에 닿는 것을 막음 |
+| 크기 상한은 JDK 25의 `BodyHandlers.limiting`, 전체 시간 상한은 리다이렉트를 포함한 요청 전체의 마감 시각을 두고 `sendAsync` 결과를 남은 시간만큼만 기다린 뒤 취소 | `HttpRequest.timeout`은 응답 헤더까지만 재므로 본문을 천천히 보내는 서버를 막지 못함 |
+| 상한값(연결 5초, 전체 15초, 5MB, 리다이렉트 5회)은 `FetchLimits` 하나에 모으고, 테스트만 작은 값을 넣음 | 15초를 실제로 기다리지 않고 시간·크기 상한을 테스트하기 위해. 운영 코드는 기본값 생성자만 씀 |
+| 리다이렉트를 따라가도 출처의 `feed_url`은 바꾸지 않음 | 주소 이전 판단은 출처 상태(#5)의 일 |
+| 이름 해석도 전체 시간 상한에 넣음. 해석은 가상 스레드에서 돌리고 남은 시간만 기다림. 요청을 보내기 전에 남은 시간이 없으면 보내지 않음 | 느린 DNS로 15초를 넘기지 않게 (Codex 리뷰 1회차 지적) |
+| 쿼리만 있는 `Location`(`?page=2`)은 현재 경로에 쿼리만 바꿔 붙임 | JDK `URI.resolve`는 RFC 2396 방식이라 마지막 경로 조각을 지움. RFC 3986과 다름 (Codex 리뷰 1회차 지적) |
+| 사용자 정보(`user:pass@`)가 든 URL은 요청하지 않음 | 자격 증명을 피드 요청에 싣지 않고 `last_error`에도 남기지 않음 (Codex 리뷰 1회차 지적) |
+| 304에 실린 ETag·Last-Modified도 결과에 담음. 저장은 받은 값만 바꾸고 안 온 값은 둠(스케줄러 PR) | RFC 9111 4.3.4: 304는 저장된 응답의 검증자를 갱신할 수 있음 (Codex 리뷰 1회차 지적) |
+| 프록시를 쓰지 않음(`NO_PROXY`) | 프록시를 거치면 주소 검사가 실제 목적지가 아니라 프록시에 대해 이뤄짐 |
+| 실패 사유에는 URL 대신 호스트와 예외 종류·메시지만 넣음 | 쿼리에 든 토큰이 `last_error`에 남지 않게 (Codex 리뷰 2회차 지적) |
+| 검증자는 출처 단위로 하나만 두고, 리다이렉트 목적지가 바뀌어도 같은 값을 보냄 | 검증자를 응답 URI에 묶으려면 컬럼이 더 필요함. 목적지가 바뀌었는데 ETag가 우연히 같을 가능성은 낮음. 필요하면 출처 상태(#5)에서 주소 이전과 함께 다룸 |
+
+남은 위험(DNS 리바인딩): 주소 검사와 `HttpClient`의 연결은 각자 이름을 해석한다. JDK 25 `HttpClient`는 프록시가 없으면 `new InetSocketAddress(host, port)`로, 즉 `InetAddress.getByName`으로 해석하므로(JDK 소스 `HttpRequestImpl.getAddress`) 주소 검사가 채운 JVM DNS 캐시(`networkaddress.cache.ttl`, 기본 30초)를 그대로 쓴다. 검사 직후 캐시가 만료되는 순간에만 다른 주소로 연결될 수 있다. 운영에서 `networkaddress.cache.ttl`을 0으로 두지 않는다. 연결 주소를 요청마다 고정하려면 `HttpClient` 대신 다른 HTTP 클라이언트나 검사 프록시가 필요하고, 이는 설계(JDK `HttpClient`)를 바꾸는 결정이라 관리자에게 넘긴다.
