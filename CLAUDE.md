@@ -14,6 +14,7 @@
 - PR 본문은 `.github/pull_request_template.md`의 모든 항목을 채운다. 리뷰 파이프라인과 사람 리뷰가 이 내용을 근거로 판단한다.
 - PR을 열 때 변경 유형 라벨(`gh label list`로 확인)을 붙인다. `risk:*`, `needs-review`, `unreviewable`은 리뷰 파이프라인이, `reviewed`는 관리자가 붙인다.
 - 커밋에는 변경한 파일을 경로로 지정해 추가한다.
+- API 키 같은 비밀값과 `.env` 파일(`.env.example` 제외)은 어떤 경우에도 커밋하지 않는다. 비밀값은 환경변수나 GitHub secret으로만 다룬다.
 - 문서, PR, 커밋 메시지는 한국어로 쓴다.
 - PR을 열기 전에 `./gradlew build`가 통과해야 한다.
 - PR을 열기 전에 `hc`로 띄운 Codex에게 리뷰를 받는다. 파일 이름의 `<브랜치>`는 `/`를 `-`로 바꾼 브랜치 이름이다.

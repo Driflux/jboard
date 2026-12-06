@@ -156,3 +156,15 @@ PR #17(feature/9-codex)은 닫고 코드는 태그 `archive/9-codex-ci`(원격 �
 | `REVIEW.md` 머리말을 "PR 전 Codex 리뷰와 사람 리뷰가 함께 쓰는 규칙"으로 고침 | CI 파이프라인이 더 이상 REVIEW.md를 읽지 않음 |
 
 `prompt.md`의 출력 절은 로컬(답변 파일)과 API 응답을 함께 적어 두었다. CI Codex를 다시 붙이면 "입력" 절에 CI가 메시지로 넣는 순서(REVIEW.md → 점수 → 제목·본문 → diff → 잘린 파일)를 덧붙인다.
+
+## Follow-up (2026-12-07, 비밀값 파일 차단)
+
+| 결정 | 이유 |
+|---|---|
+| PR에 `.env`·`.env.*`(`.env.example` 제외), `.envrc`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`, `*.keystore`, `id_rsa*`, `id_ed25519*`(이 두 SSH 키의 `.pub` 제외) 파일이 추가·수정되거나 이름 변경의 전후 경로에 있으면(대소문자 무시) `risk-gate`를 `forbidden`(failure)으로 막는다. `reviewed` 라벨보다 먼저 판단해 관리자도 통과시킬 수 없다 | 비밀값은 어떤 경우에도 공개 저장소에 올리지 않는다는 사용자 결정. 한 번 올라간 값은 머지 전이라도 PR 브랜치에 남으므로 막는 것은 머지가 아니라 마지막 방어선이다 |
+| 변경 파일 목록이 PR의 `changed_files`보다 적으면 `reviewed` 라벨로도 통과하지 않는다 | 받지 못한 파일에 금지 파일이 있을 수 있다 (Codex 리뷰 1회차 지적) |
+| `.gitignore`는 대소문자를 구분하므로(`core.ignoreCase=false`일 때) `SERVER.PEM` 같은 이름은 무시되지 않을 수 있다. 기준은 판정기이고 `.gitignore`는 실수를 줄이는 보조 계층이다 | 두 계층을 완전히 맞추려면 대소문자 조합 패턴이 필요해 `.gitignore`가 읽기 어려워짐 (Codex 리뷰 2회차 지적) |
+| 공개 인증서도 `.pem`이면 막는다. 공개 키는 `.pub`, 인증서는 `.crt`로 둔다 | 이름만으로 공개·비밀을 가릴 수 없어 막는 쪽을 택함 |
+| 파일 삭제는 막지 않는다 | 잘못 올라간 파일을 지우는 PR은 통과해야 한다. 이미 노출된 값은 폐기·재발급해야 한다 |
+| 같은 패턴을 `.gitignore`에도 넣고, GitHub secret scanning push protection을 켠다 | 판정기는 파일 이름만 본다. 일반 파일 안에 들어간 키 문자열 중 GitHub가 아는 형식은 push protection이 push 단계에서 막는다(모든 문자열을 보장하지는 않음). 판정기는 PR 단계, `.gitignore`는 커밋 단계를 맡는 세 겹 방어 |
+| 별도 라벨을 만들지 않는다 | 고정 코멘트와 실패한 `risk-gate` 설명("비밀값 파일 포함")으로 충분하고, 머지를 막는 것은 필수 검사다 |

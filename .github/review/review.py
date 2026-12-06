@@ -21,8 +21,11 @@ STATE_STATUS = {
     "needs-review": ("failure", "사람 리뷰 필요"),
     "unreviewable": ("failure", "diff 확인 불가"),
     "reviewed": ("success", "관리자 검토 완료"),
+    "forbidden": ("failure", "비밀값 파일 포함"),
 }
-STATE_SIGNAL = {"mergeable": "green", "reviewed": "green", "needs-review": "red", "unreviewable": "red"}
+STATE_SIGNAL = {
+    "mergeable": "green", "reviewed": "green", "needs-review": "red", "unreviewable": "red", "forbidden": "red",
+}
 HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 REVIEWED_LABEL = "reviewed"
@@ -40,6 +43,10 @@ STATE_LABELS = {"needs-review", "unreviewable"}
 PIPELINE_LABELS = {f"risk:{grade}" for grade in GRADE_SIGNAL} | STATE_LABELS
 
 PIPELINE_PATTERNS = (".github/*", "REVIEW.md")
+FORBIDDEN_NAMES = (
+    ".env", ".env.*", ".envrc", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_ed25519*",
+)
+ALLOWED_NAMES = (".env.example", "id_rsa*.pub", "id_ed25519*.pub")
 SENSITIVE_PATTERNS = (
     "*/db/migration/*",
     "build.gradle.kts",
@@ -170,7 +177,30 @@ def unseen_changes(pr, files):
     return None
 
 
-def gate(risk, unseen=None, *, reviewed=False):
+def secret_like(path):
+    name = os.path.basename(path).lower()
+    return matches(name, FORBIDDEN_NAMES) and not matches(name, ALLOWED_NAMES)
+
+
+def forbidden_files(files):
+    paths = [
+        path
+        for f in files if f.get("status") != "removed"
+        for path in (f["filename"], f.get("previous_filename") if f.get("status") == "renamed" else None)
+        if path
+    ]
+    return [path for path in paths if secret_like(path)]
+
+
+def files_listed(pr, files):
+    return len(files) == pr["changed_files"]
+
+
+def gate(risk, unseen=None, *, reviewed=False, forbidden=(), listed=True):
+    if forbidden:
+        return "forbidden"
+    if not listed:
+        return "unreviewable"
     if reviewed:
         return "reviewed"
     if unseen:
@@ -257,13 +287,15 @@ def cell(text):
     return text.replace("|", "\\|").replace("\n", " ")
 
 
-def render(risk, unseen, state, head):
+def render(risk, unseen, state, head, forbidden=()):
     reasons = "<br>".join(cell(text) for _, text in risk["reasons"]) or "변경 없음"
     lines = [
         MARKER,
         f"## {SIGNAL_ICON[STATE_SIGNAL[state]]} {STATE_STATUS[state][1]} · 위험 {risk['score']}/100 ({risk['grade'].upper()})",
         "",
     ]
+    if forbidden:
+        lines += [f"비밀값으로 보이는 파일은 올릴 수 없습니다. `reviewed` 라벨로도 통과하지 않습니다: {', '.join(forbidden)}", ""]
     if unseen:
         lines += [unseen, ""]
     lines += [
@@ -403,10 +435,11 @@ def review_pull_request(github, number, head, post, action="", label=""):
     if not input_unchanged(github, number, pr):
         print(f"판정 중 PR 입력이 바뀌어 {head[:7]} 판정을 게시하지 않습니다")
         return
-    state = gate(risk, unseen, reviewed=reviewed)
+    forbidden = forbidden_files(files)
+    state = gate(risk, unseen, reviewed=reviewed, forbidden=forbidden, listed=files_listed(pr, files))
     status, description = STATE_STATUS[state]
     add, remove = label_changes({item["name"] for item in pr["labels"]}, pipeline_labels(risk, state))
-    body = render(risk, unseen, state, head)
+    body = render(risk, unseen, state, head, forbidden)
     body = with_verdict(body, verdict_data(review_input(pr), state, (approval or {}).get("id")))
     print(f"PR #{number} · {risk['score']}/100 · {risk['grade']} · {state} · +{sorted(add)} -{sorted(remove)}")
     if not post:
