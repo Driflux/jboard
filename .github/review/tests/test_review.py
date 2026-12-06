@@ -135,7 +135,7 @@ class GateTest(unittest.TestCase):
 
 class ForbiddenFilesTest(unittest.TestCase):
     def test_secret_like_files_are_forbidden(self):
-        names = [".env", "deploy/.env.prod", ".envrc", "certs/server.PEM", "tls.key", "keystore.p12", "app.jks", "id_rsa", "id_ed25519"]
+        names = [".env", "deploy/.env.prod", ".env.prod.pub", ".envrc", "certs/server.PEM", "tls.key", "keystore.p12", "app.jks", "id_rsa", "id_ed25519"]
         self.assertEqual(forbidden_files([changed(name) for name in names]), names)
 
     def test_example_env_public_keys_and_ordinary_files_are_allowed(self):

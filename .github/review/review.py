@@ -46,7 +46,7 @@ PIPELINE_PATTERNS = (".github/*", "REVIEW.md")
 FORBIDDEN_NAMES = (
     ".env", ".env.*", ".envrc", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_ed25519*",
 )
-ALLOWED_NAMES = (".env.example", "*.pub")
+ALLOWED_NAMES = (".env.example", "id_rsa*.pub", "id_ed25519*.pub")
 SENSITIVE_PATTERNS = (
     "*/db/migration/*",
     "build.gradle.kts",
