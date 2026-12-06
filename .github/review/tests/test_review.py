@@ -521,6 +521,16 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(github.removed(), ["needs-review"])
         self.assertEqual(github.statuses(), ["pending", "success"])
 
+    def test_unchanged_verdict_keeps_comment_time(self):
+        first = FakeGitHub(self.code)
+        self.run_with(first)
+        comment = {"id": 1, "user": {"login": "github-actions[bot]"}, "body": first.last_comment(),
+                   "updated_at": "2026-12-06T09:00:00Z", "html_url": "https://example.com/c"}
+        github = FakeGitHub(self.code, labels=["needs-review", "risk:medium"], comments=[comment])
+        self.run_with(github, action="edited")
+        self.assertFalse([call for call in github.calls if call[0] in ("PATCH", "POST") and "comments" in call[1]])
+        self.assertEqual(github.statuses(), ["pending", "failure"])
+
     def test_removed_label_recomputes_state(self):
         github = FakeGitHub(self.code, labels=["risk:medium"], comments=[self.sticky("reviewed")])
         self.run_with(github, action="unlabeled", label="reviewed")
@@ -545,7 +555,7 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(github.removed(), ["reviewed"])
         self.assertEqual(github.statuses()[-1], "failure")
 
-    def test_success_is_withheld_when_reviewed_label_disappears(self):
+    def test_success_is_withheld_when_label_disappears_after_enabling_auto_merge(self):
         github = FakeGitHub(
             self.code, labels=["reviewed", "risk:medium"], events=[self.labeled("boss")], admins={"boss"},
             comments=[self.sticky("needs-review")],
@@ -560,8 +570,8 @@ class PublishTest(unittest.TestCase):
 
         github.pr = pr_without_label_later
         self.run_with(github, action="labeled", label="reviewed")
+        self.assertEqual(len(github.auto_merge_calls()), 1)
         self.assertEqual(github.statuses(), ["pending"])
-        self.assertEqual(github.auto_merge_calls(), [])
 
 
 if __name__ == "__main__":
