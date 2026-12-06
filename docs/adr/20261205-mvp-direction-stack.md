@@ -149,12 +149,10 @@ PR #17(feature/9-codex)은 닫고 코드는 태그 `archive/9-codex-ci`(원격 �
 
 | Decision | Reason |
 |---|---|
-| 코드 리뷰는 PR을 열기 전 로컬에서 `hc`로 띄운 Codex가 한다. 결과는 PR 본문 "Codex 리뷰" 항목(회차, 주요 지적과 반영, 사람이 봐야 하는 이유, 먼저 볼 곳, 체크리스트, 직접 해 볼 검증, 되돌리기)에 요약 | CI Codex를 빼면서(앞 Follow-up) 사람 리뷰 요약을 고정 코멘트 대신 PR 본문에 둠. 관리자는 이 항목을 보고 `reviewed`를 붙임 |
+| 코드 리뷰는 PR을 열기 전 로컬에서 `hc`로 띄운 Codex가 한다. 결과는 PR 본문 "Codex 리뷰" 항목(회차, 주요 지적과 반영, 사람이 봐야 하는 이유, Codex가 제안한 먼저 볼 곳, 체크리스트, 직접 해 볼 검증, 영향 범위, 되돌리기. `human_review` 필드와 대응)에 요약 | CI Codex를 빼면서(앞 Follow-up) 사람 리뷰 요약을 고정 코멘트 대신 PR 본문에 둠. 관리자는 이 항목을 보고 `reviewed`를 붙임 |
 | Claude와 Codex는 `.chat/` 파일로만 주고받고 메시지로는 파일 이름만 알림. `.chat/`은 git이 무시 | 터미널 붙여넣기로 긴 내용이 잘리거나 섞이지 않게, 회차별 기록을 파일로 남김. 대화 기록은 저장소에 올리지 않음 |
 | Codex 지시와 답변 형식은 `.github/review/prompt.md`, `.github/review/schema.json`. 답변은 스키마를 따르는 JSON 파일(`.chat/<브랜치>-review-<N>-codex.json`) | CI Codex를 다시 붙일 때 같은 프롬프트·스키마를 쓰도록(스키마는 태그 `archive/9-codex-ci`와 같음, 프롬프트는 입력 설명만 로컬용으로 바꿈). 형식이 고정되면 PR 본문 요약이 일정해짐 |
 | `blocking`이 없을 때까지 반복하되 최대 3회 | 리뷰 루프가 끝나지 않는 것을 막음. 3회차 뒤에도 남은 지적은 PR 본문에 적어 관리자가 판단 |
 | `REVIEW.md` 머리말을 "PR 전 Codex 리뷰와 사람 리뷰가 함께 쓰는 규칙"으로 고침 | CI 파이프라인이 더 이상 REVIEW.md를 읽지 않음 |
 
-CI Codex를 다시 붙이면 `prompt.md`의 "입력" 절에 CI가 메시지로 넣는 순서(REVIEW.md → 점수 → 제목·본문 → diff → 잘린 파일)를 덧붙인다.
-
-PR 템플릿의 "리뷰어가 먼저 볼 곳"은 작성자 판단, "Codex 리뷰"의 "먼저 볼 곳"은 Codex의 `human_review.focus`다.
+`prompt.md`의 출력 절은 로컬(답변 파일)과 API 응답을 함께 적어 두었다. CI Codex를 다시 붙이면 "입력" 절에 CI가 메시지로 넣는 순서(REVIEW.md → 점수 → 제목·본문 → diff → 잘린 파일)를 덧붙인다.
