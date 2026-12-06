@@ -102,3 +102,45 @@ PR 리뷰 아키텍처와 브랜치 전략을 정했다.
 | 파일: `.github/review/{review.py, prompt.md, schema.json, tests/}`, `.github/workflows/review.yml`, `REVIEW.md`. PR 4개(score → workflow → codex → automerge) | 프롬프트 변경 이력을 코드와 분리해 남김 |
 
 (unverified) 모델 ID `codex-6.2-sol`은 사용자가 지정한 값이며 API에서 확인하지 않았다.
+
+## Follow-up (2026-12-07, #9 방향 전환: CI Codex 제외, 위험 점수 판정과 자동 머지)
+
+앞 Follow-up의 "Codex는 OpenAI Responses API 직접 호출", "머지 조건: Codex 🔴 지적이 안전장치", "#9 설계"의 Codex 관련 행(인라인 지적, 입력 순서, 모델·토큰 표시)을 대체한다.
+
+| Decision | Reason |
+|---|---|
+| CI에서 Codex(OpenAI)를 호출하지 않는다. 코드 리뷰는 PR을 열기 전 로컬에서 Codex에게 받고, 결과는 PR 본문에 요약한다 | PR 전에 이미 Codex 리뷰를 하므로 CI 리뷰가 중복. API 크레딧 비용이 듦. ChatGPT 계정 로그인으로 CI를 돌리는 방식은 OpenAI 문서상 공개 저장소에 권장되지 않음 |
+| `risk-gate` 판정은 위험 점수(경로 + 변경 규모 가산)만으로: LOW는 mergeable(success, 자동 머지), MEDIUM 이상은 needs-review(failure) | 모델 판단 없이 MEDIUM을 자동 머지하면 의미적 결함을 막을 장치가 CI뿐. 관리자가 PR 본문의 Codex 리뷰 요약을 보고 `reviewed`로 통과시킴 |
+| 변경 파일 목록이 PR의 `changed_files`와 다르거나(목록 3,000개 상한), patch가 없거나 비었거나 hunk가 없는 파일(순수 이름 변경 제외), hunk 범위나 추가·삭제 줄 수가 API 수치와 다른 파일이 있으면 unreviewable(failure) | 점수는 경로로 매기지만, 파이프라인이 다 보지 못한 변경(바이너리, 잘린 diff, 빠진 파일)을 LOW로 자동 머지하지 않게(fail closed). 관리자가 `reviewed`로 통과 |
+| 판정 시작 시 `risk-gate`를 pending으로 기록. 게시 직전 head sha·base ref가 판정 시작 때와 같은지 확인하고 다르면 게시하지 않음. success 기록 직전에 한 번 더 확인 | 재실행 중이나 게시 실패 시 예전 success가 남지 않게. head·base ref 변경은 synchronize·edited 이벤트를 만들어 그 실행이 다시 판정하므로 pending에 머물지 않음 |
+| 판정 입력과 승인의 기준에서 base sha·제목·본문을 뺌(이전 설계는 포함) | PR의 Files changed(파일 API)는 merge base 기준이라 head가 그대로면 dev가 앞서가도 바뀌지 않음. 현재 dev에 합친 결과는 필수 빌드 검사와 브랜치 보호가 맡음. base sha 변경은 이 PR의 이벤트를 만들지 않아, 포함하면 판정 중 dev 머지로 pending이 남고 dev에 머지될 때마다 모든 승인이 풀림. 제목·본문은 모델이 없어 판정에 쓰지 않음 (Codex 리뷰 1회차 지적) |
+| 자동 머지, `reviewed` 라벨(admin 확인, 판정 이후 라벨만 인정, 라벨 이벤트 id로 승인 유지, synchronize에서 제거, 성공 직전 재확인), 라벨 이벤트 거르기, concurrency 분리는 PR #18 Codex 리뷰 3회차까지 반영한 설계를 바탕으로 하고, 바로 아래 두 행을 바꾼다 | 아래 소절에 Codex 결과 재사용 부분을 뺀 내용을 옮김 |
+| 자동 머지는 success 기록 전에 켬(이전 설계는 기록 후 켬). 켜기 직전과 success 기록 직전에 각각 head·base ref와 승인 라벨 이벤트를 다시 확인 | 켜기 전 확인은 판정 중 대상 브랜치가 main으로 바뀐 PR에 자동 머지를 켜지 않게(Codex 리뷰 3회차 지적), 켠 뒤 확인은 켜는 동안 `reviewed`가 떼어져도 success를 남기지 않게(2회차 지적). 다른 필수 검사가 이미 통과했으면 success 기록 순간 PR이 머지 가능 상태가 되고, GitHub는 그 상태에서 자동 머지 설정을 거부함. 시작 시 pending을 기록했으므로 켜는 시점에는 머지되지 않음 (Codex 리뷰 1회차 지적) |
+| 새 승인은 synchronize가 아닌 모든 이벤트에서 판정 기록 시각 < 라벨 시각이면 인정(이전 설계는 labeled 이벤트만) | labeled와 edited는 같은 concurrency 그룹이라 labeled 실행이 취소되면 뒤 edited 실행이 정상 라벨을 떼었음. 조건(admin, 현재 head·base ref의 판정, 시각)은 같음 (Codex 리뷰 1회차 지적) |
+| 고정 코멘트 내용이 같으면 고치지 않음 | 코멘트 `updated_at`이 최초 판정 시각으로 남아, 관리자가 본 판정과 같은 판정을 다른 실행이 다시 써서 뒤이은 라벨이 "판정 전 라벨"로 거부되는 경합을 막음 (Codex 리뷰 2회차 지적) |
+| 고정 코멘트에는 위험 점수와 판정, "Codex 리뷰: PR 본문 참조" 행을 둔다. 판정 기록은 `{input, state, approval}`(input은 head sha·base ref) | 모델 결과가 없으니 저장할 필요 없음. 승인은 head·base에 묶음 |
+
+### #9 자동 머지와 reviewed 라벨 (PR #18에서 정한 내용, Codex 부분 제외)
+
+- `risk-gate` success(mergeable, reviewed)를 기록하기 직전에 GraphQL `enablePullRequestAutoMerge`(SQUASH, `expectedHeadOid`)로 자동 머지를 켠다. 이미 켜져 있으면 부르지 않고, 실패는 로그만 남긴다. 판정이 나빠져도 켜진 자동 머지는 끄지 않는다(새 head의 `risk-gate`가 pending·failure라 필수 검사가 막음).
+- `reviewed`는 이슈 이벤트의 마지막 `reviewed` labeled actor가 collaborator permission `admin`일 때만 인정하고, 아니면 뗀다(triage 권한도 라벨은 붙일 수 있음).
+- `reviewed`는 고정 코멘트에 현재 head·base ref의 판정이 있을 때만 인정한다. 새 승인은 synchronize가 아닌 이벤트에서 판정 기록 시각(코멘트 `updated_at`)이 라벨 시각보다 엄격히 앞설 때만(같은 초·누락은 거부). 저장 판정에 승인한 라벨 이벤트 id를 남기고, 다른 이벤트에서는 그 id가 현재 마지막 `reviewed` labeled 이벤트와 같을 때만 유지한다. synchronize에서는 무조건 뗀다.
+- 트리거에 labeled, unlabeled를 넣고 job 조건과 코드(`relevant_event`) 모두 `reviewed` 라벨일 때만 진행한다. 다른 라벨 이벤트는 concurrency 그룹을 run id로 분리한다(concurrency는 job 조건보다 먼저 적용되어 `gh pr create --label`의 labeled 이벤트가 진행 중인 opened 판정을 취소할 수 있음).
+- 파이프라인이 붙이고 떼는 라벨은 재실행 루프를 만들지 않는다(`GITHUB_TOKEN`이 일으킨 이벤트는 새 워크플로 실행을 만들지 않음).
+- 워크플로 권한에 `contents: write`를 추가한다(자동 머지 설정에 필요). PR 코드는 체크아웃·실행하지 않는다.
+
+확인과 GraphQL 요청 사이(수백 ms)에 대상 브랜치가 바뀌는 경합은 남는다. main은 사람이 머지하는 릴리스 PR만 받으므로 받아들이고, main 브랜치 보호에 필수 검사를 두면 함께 막힌다.
+
+상태 게시가 실패하면 `risk-gate`는 pending으로 남아 머지를 막는다. Actions에서 실행을 다시 돌리거나 PR을 다시 이벤트(본문 수정 등)로 판정시켜 복구한다. 자동 머지가 이미 켜져 있으면 다시 켜지 않고 success만 기록한다.
+
+`reviewed`를 뗀 직후 unlabeled 실행의 pending 기록 전까지 몇 초간 예전 success가 남으며, 받아들인다. 저장된 판정은 쓰기 권한자가 코멘트를 고쳐 바꿀 수 있지만 쓰기 권한자는 원래 상태를 쓸 수 있어 새 위험은 아니다.
+
+### CI Codex 호출을 다시 붙이는 방법
+
+PR #17(feature/9-codex)은 닫고 코드는 태그 `archive/9-codex-ci`(원격 브랜치 `feature/9-codex`도 남김)에 보존했다. 비용을 쓰기로 하면:
+
+1. `.github/review/prompt.md`, `.github/review/schema.json`은 로컬 리뷰가 쓰는 파일을 그대로 쓴다(이 PR 위의 local-review PR에서 추가, 없으면 태그에서 복원). `git show archive/9-codex-ci:.github/review/review.py`에서 `build_input`, `request_body`, `run_review`, `parse_response`, `conforms`, `raise_for_truncation`, `place_findings`·`commentable_lines`·`inline_review`, `review_rows`·`human_review_section`·`footer`를 가져온다. 함께 `SCHEMA`(schema.json 로드), `default_branch_file`(기본 브랜치 REVIEW.md 읽기)과 `review_pull_request`의 `run_review` 호출·인라인 리뷰 게시 흐름을 연결한다.
+2. `gate`를 모델 결과까지 보는 형태(`overall_signal`)로 되돌릴지, LOW만 자동 머지를 유지하고 Codex 🔴만 추가로 막을지 정한다.
+3. 판정 기록에 `outcome`과 모델 입력(제목·본문, base sha)을 다시 넣어 `reviewed` 라벨 이벤트에서 입력이 같으면 모델을 부르지 않고 재사용한다(force push 전 PR #18 head `af445d2`의 `stored_verdict`·`valid_outcome` 참조, PR 타임라인에서 볼 수 있음).
+4. `review.yml` Score 단계 env에 `PR_REVIEW_OPENAI_API_KEY: ${{ secrets.PR_REVIEW_OPENAI_API_KEY }}`, `PR_REVIEW_MODEL: ${{ vars.PR_REVIEW_MODEL }}`, `PR_REVIEW_EFFORT: ${{ vars.PR_REVIEW_EFFORT }}`를 넣고 `timeout-minutes`를 10으로 올린다. 저장소 secret `PR_REVIEW_OPENAI_API_KEY`(OpenAI API 키), 변수 `PR_REVIEW_MODEL`(기본 `gpt-6.2-sol`), `PR_REVIEW_EFFORT`(기본 `medium`)를 만든다.
+5. 테스트는 태그의 `tests/test_review.py`에서 `SchemaTest`, `InputTest`, `RunReviewTest`, `LineMappingTest`를 가져온다.
