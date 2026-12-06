@@ -1,10 +1,12 @@
 package io.github.driflux.jboard.collector;
 
 import static io.github.driflux.jboard.item.QItem.item;
+import static io.github.driflux.jboard.tag.QTagRule.tagRule;
 
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import io.github.driflux.jboard.item.Item;
 import io.github.driflux.jboard.source.Source;
+import io.github.driflux.jboard.tag.Tag;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.HashSet;
@@ -48,12 +50,18 @@ public class ItemStore {
 			.from(item)
 			.where(item.linkHash.in(candidates.stream().map(Item::getLinkHash).toList()))
 			.fetch());
+		TagRules tagRules = new TagRules(queryFactory.select(tagRule.keyword, tagRule.tag.id)
+			.from(tagRule)
+			.fetch()
+			.stream()
+			.map(row -> new TagRules.Rule(row.get(tagRule.keyword), row.get(tagRule.tag.id)))
+			.toList());
 		int saved = 0;
 		for (Item candidate : candidates) {
 			if (knownGuids.contains(candidate.getGuidHash()) || knownLinks.contains(candidate.getLinkHash())) {
 				continue;
 			}
-			if (insert(candidate)) {
+			if (insert(candidate, tagRules)) {
 				knownGuids.add(candidate.getGuidHash());
 				knownLinks.add(candidate.getLinkHash());
 				saved++;
@@ -62,9 +70,13 @@ public class ItemStore {
 		return saved;
 	}
 
-	private boolean insert(Item candidate) {
+	private boolean insert(Item candidate, TagRules tagRules) {
 		try {
-			transactions.executeWithoutResult(status -> entityManager.persist(candidate));
+			transactions.executeWithoutResult(status -> {
+				tagRules.tagIdsFor(candidate.getTitle())
+					.forEach(tagId -> candidate.addTag(entityManager.getReference(Tag.class, tagId)));
+				entityManager.persist(candidate);
+			});
 			return true;
 		}
 		catch (ConstraintViolationException e) {
