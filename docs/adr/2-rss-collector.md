@@ -69,7 +69,7 @@ related:
 | 시각은 `Instant` ↔ `DATETIME(6)`, `hibernate.jdbc.time_zone=UTC` | 서버 시간대와 무관하게 UTC로 저장 |
 | `spring-boot-starter-jdbc`는 남김 | `spring-boot-starter-data-jpa`가 의존성으로 함께 가져오므로 빼도 동작은 같음. 최소 변경을 택함 |
 
-## Follow-up (2026-12-07, 피드 가져오기)
+## Follow-up (2026-12-07, PR #24 피드 가져오기)
 
 | Decision | Reason |
 |---|---|
