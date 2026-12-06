@@ -7,6 +7,7 @@ import review as review_module
 from review import (
     MARKER,
     accept_reviewed,
+    forbidden_files,
     gate,
     is_admin,
     label_changes,
@@ -125,6 +126,23 @@ class GateTest(unittest.TestCase):
     def test_reviewed_label_overrides(self):
         self.assertEqual(gate({"grade": "high"}, "diff 확인 불가: logo.png", reviewed=True), "reviewed")
 
+    def test_forbidden_files_block_even_when_reviewed(self):
+        self.assertEqual(gate({"grade": "low"}, reviewed=True, forbidden=[".env"]), "forbidden")
+
+
+class ForbiddenFilesTest(unittest.TestCase):
+    def test_secret_like_files_are_forbidden(self):
+        names = [".env", "deploy/.env.prod", "certs/server.pem", "tls.key", "keystore.p12", "app.jks", "id_rsa", "id_ed25519.pub"]
+        self.assertEqual(forbidden_files([changed(name) for name in names]), names)
+
+    def test_example_env_and_ordinary_files_are_allowed(self):
+        names = [".env.example", "src/main/java/Key.java", "docs/env.md", "monkey.txt"]
+        self.assertEqual(forbidden_files([changed(name) for name in names]), [])
+
+    def test_removing_a_secret_file_is_allowed(self):
+        removed = dict(changed(".env"), status="removed")
+        self.assertEqual(forbidden_files([removed]), [])
+
 
 class LabelTest(unittest.TestCase):
     def test_labels_follow_grade_and_state(self):
@@ -159,6 +177,12 @@ class RenderTest(unittest.TestCase):
         body = render(risk, "diff 확인 불가: logo.png", "unreviewable", "abc")
         self.assertIn("🔴 diff 확인 불가 · 위험 8/100 (LOW)", body)
         self.assertIn("\ndiff 확인 불가: logo.png\n", body)
+
+    def test_forbidden_reason_is_shown(self):
+        risk = score([changed(".env")])
+        body = render(risk, None, "forbidden", "abc", [".env"])
+        self.assertIn("🔴 비밀값 파일 포함", body)
+        self.assertIn("reviewed` 라벨로도 통과하지 않습니다: .env", body)
 
     def test_pipes_in_reasons_do_not_break_table(self):
         risk = {"score": 32, "grade": "medium", "reasons": [(32, "a|b")]}
