@@ -16,6 +16,12 @@
 - 커밋에는 변경한 파일을 경로로 지정해 추가한다.
 - 문서, PR, 커밋 메시지는 한국어로 쓴다.
 - PR을 열기 전에 `./gradlew build`가 통과해야 한다.
+- PR을 열기 전에 `hc`로 띄운 Codex에게 리뷰를 받는다. 파일 이름의 `<브랜치>`는 `/`를 `-`로 바꾼 브랜치 이름이다.
+  1. 요청을 `.chat/<브랜치>-review-<N>-request.md`에 쓴다: 목적, 범위, 확인 방법, diff 명령, 특히 볼 점, 답변 파일 `.chat/<브랜치>-review-<N>-codex.json`.
+  2. Codex와는 `.chat/` 파일로만 주고받는다. 메시지로는 읽을 파일과 답을 쓸 파일 이름만 알린다.
+  3. Codex는 `.github/review/prompt.md` 지시대로 `.github/review/schema.json` 형식의 JSON을 쓴다.
+  4. `blocking`과 타당한 지적을 고치고, 반영 내용과 반영하지 않은 이유를 `.chat/<브랜치>-review-<N>-claude.md`에 쓴 뒤 다시 요청한다. `blocking`이 없을 때까지, 최대 3회.
+  5. 결과를 PR 템플릿 "Codex 리뷰" 항목에 요약한다. 3회 뒤에도 남은 지적은 반영하지 않은 이유와 함께 적는다.
 - 설계 결정이 있는 PR은 `docs/adr/<이슈번호>-<짧은설명>.md`를 추가하거나 기존 ADR에 Follow-up을 덧붙이고, PR 템플릿의 ADR 항목에 그 경로를 적는다.
 
 ## 코드 규칙
