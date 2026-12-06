@@ -115,7 +115,7 @@ PR 리뷰 아키텍처와 브랜치 전략을 정했다.
 | 판정 시작 시 `risk-gate`를 pending으로 기록. 게시 직전 head sha·base ref가 판정 시작 때와 같은지 확인하고 다르면 게시하지 않음. success 기록 직전에 한 번 더 확인 | 재실행 중이나 게시 실패 시 예전 success가 남지 않게. head·base ref 변경은 synchronize·edited 이벤트를 만들어 그 실행이 다시 판정하므로 pending에 머물지 않음 |
 | 판정 입력과 승인의 기준에서 base sha·제목·본문을 뺌(이전 설계는 포함) | PR의 Files changed(파일 API)는 merge base 기준이라 head가 그대로면 dev가 앞서가도 바뀌지 않음. 현재 dev에 합친 결과는 필수 빌드 검사와 브랜치 보호가 맡음. base sha 변경은 이 PR의 이벤트를 만들지 않아, 포함하면 판정 중 dev 머지로 pending이 남고 dev에 머지될 때마다 모든 승인이 풀림. 제목·본문은 모델이 없어 판정에 쓰지 않음 (Codex 리뷰 1회차 지적) |
 | 자동 머지, `reviewed` 라벨(admin 확인, 판정 이후 라벨만 인정, 라벨 이벤트 id로 승인 유지, synchronize에서 제거, 성공 직전 재확인), 라벨 이벤트 거르기, concurrency 분리는 PR #18 Codex 리뷰 3회차까지 반영한 설계를 바탕으로 하고, 바로 아래 두 행을 바꾼다 | 아래 소절에 Codex 결과 재사용 부분을 뺀 내용을 옮김 |
-| 자동 머지는 success 기록 전에 켜고, 그 뒤 입력과 승인 라벨 이벤트를 다시 확인한 다음 success를 기록(이전 설계는 기록 후 켬) | 켜는 동안 `reviewed`가 떼어져도 success를 남기지 않게 (Codex 리뷰 2회차 지적). 다른 필수 검사가 이미 통과했으면 success 기록 순간 PR이 머지 가능 상태가 되고, GitHub는 그 상태에서 자동 머지 설정을 거부함. 시작 시 pending을 기록했으므로 켜는 시점에는 머지되지 않음 (Codex 리뷰 1회차 지적) |
+| 자동 머지는 success 기록 전에 켬(이전 설계는 기록 후 켬). 켜기 직전과 success 기록 직전에 각각 head·base ref와 승인 라벨 이벤트를 다시 확인 | 켜기 전 확인은 판정 중 대상 브랜치가 main으로 바뀐 PR에 자동 머지를 켜지 않게(Codex 리뷰 3회차 지적), 켠 뒤 확인은 켜는 동안 `reviewed`가 떼어져도 success를 남기지 않게(2회차 지적). 다른 필수 검사가 이미 통과했으면 success 기록 순간 PR이 머지 가능 상태가 되고, GitHub는 그 상태에서 자동 머지 설정을 거부함. 시작 시 pending을 기록했으므로 켜는 시점에는 머지되지 않음 (Codex 리뷰 1회차 지적) |
 | 새 승인은 synchronize가 아닌 모든 이벤트에서 판정 기록 시각 < 라벨 시각이면 인정(이전 설계는 labeled 이벤트만) | labeled와 edited는 같은 concurrency 그룹이라 labeled 실행이 취소되면 뒤 edited 실행이 정상 라벨을 떼었음. 조건(admin, 현재 head·base ref의 판정, 시각)은 같음 (Codex 리뷰 1회차 지적) |
 | 고정 코멘트 내용이 같으면 고치지 않음 | 코멘트 `updated_at`이 최초 판정 시각으로 남아, 관리자가 본 판정과 같은 판정을 다른 실행이 다시 써서 뒤이은 라벨이 "판정 전 라벨"로 거부되는 경합을 막음 (Codex 리뷰 2회차 지적) |
 | 고정 코멘트에는 위험 점수와 판정, "Codex 리뷰: PR 본문 참조" 행을 둔다. 판정 기록은 `{input, state, approval}`(input은 head sha·base ref) | 모델 결과가 없으니 저장할 필요 없음. 승인은 head·base에 묶음 |
@@ -128,6 +128,8 @@ PR 리뷰 아키텍처와 브랜치 전략을 정했다.
 - 트리거에 labeled, unlabeled를 넣고 job 조건과 코드(`relevant_event`) 모두 `reviewed` 라벨일 때만 진행한다. 다른 라벨 이벤트는 concurrency 그룹을 run id로 분리한다(concurrency는 job 조건보다 먼저 적용되어 `gh pr create --label`의 labeled 이벤트가 진행 중인 opened 판정을 취소할 수 있음).
 - 파이프라인이 붙이고 떼는 라벨은 재실행 루프를 만들지 않는다(`GITHUB_TOKEN`이 일으킨 이벤트는 새 워크플로 실행을 만들지 않음).
 - 워크플로 권한에 `contents: write`를 추가한다(자동 머지 설정에 필요). PR 코드는 체크아웃·실행하지 않는다.
+
+확인과 GraphQL 요청 사이(수백 ms)에 대상 브랜치가 바뀌는 경합은 남는다. main은 사람이 머지하는 릴리스 PR만 받으므로 받아들이고, main 브랜치 보호에 필수 검사를 두면 함께 막힌다.
 
 상태 게시가 실패하면 `risk-gate`는 pending으로 남아 머지를 막는다. Actions에서 실행을 다시 돌리거나 PR을 다시 이벤트(본문 수정 등)로 판정시켜 복구한다. 자동 머지가 이미 켜져 있으면 다시 켜지 않고 success만 기록한다.
 

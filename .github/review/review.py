@@ -423,7 +423,7 @@ def review_pull_request(github, number, head, post, action="", label=""):
         comment = github.request("PATCH", f"/issues/comments/{existing['id']}", {"body": body})
     else:
         comment = github.request("POST", f"/issues/{number}/comments", {"body": body})
-    if should_enable_auto_merge(state, pr):
+    if should_enable_auto_merge(state, pr) and approval_unchanged(github, number, pr, approval):
         enable_auto_merge(github, pr)
     if status == "success" and not approval_unchanged(github, number, pr, approval):
         print(f"게시 중 PR 입력이나 reviewed 라벨이 바뀌어 {head[:7]} 성공 상태를 기록하지 않습니다")

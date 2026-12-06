@@ -313,10 +313,11 @@ class AutoMergeTest(unittest.TestCase):
 
 
 class FakeGitHub:
-    def __init__(self, files, later=None, labels=(), events=(), admins=(), comments=(), graphql_error=None,
-                 changed_files=None):
+    def __init__(self, files, later=None, later_from=2, labels=(), events=(), admins=(), comments=(),
+                 graphql_error=None, changed_files=None):
         self.files = files
         self.later = later or {}
+        self.later_from = later_from
         self.labels = list(labels)
         self.events = list(events)
         self.admins = set(admins)
@@ -327,7 +328,7 @@ class FakeGitHub:
         self.calls = []
 
     def pr(self):
-        later = self.later if self.pr_reads > 1 else {}
+        later = self.later if self.pr_reads >= self.later_from else {}
         return {
             "head": {"sha": "abc"},
             "base": {"ref": later.get("base_ref", "dev"), "sha": later.get("base_sha", "b1")},
@@ -555,7 +556,7 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(github.removed(), ["reviewed"])
         self.assertEqual(github.statuses()[-1], "failure")
 
-    def test_success_is_withheld_when_label_disappears_after_enabling_auto_merge(self):
+    def test_success_is_withheld_when_reviewed_label_disappears(self):
         github = FakeGitHub(
             self.code, labels=["reviewed", "risk:medium"], events=[self.labeled("boss")], admins={"boss"},
             comments=[self.sticky("needs-review")],
@@ -570,7 +571,29 @@ class PublishTest(unittest.TestCase):
 
         github.pr = pr_without_label_later
         self.run_with(github, action="labeled", label="reviewed")
+        self.assertEqual(github.auto_merge_calls(), [])
+        self.assertEqual(github.statuses(), ["pending"])
+
+    def test_success_is_withheld_when_label_is_removed_while_enabling_auto_merge(self):
+        github = FakeGitHub(
+            self.code, labels=["reviewed", "needs-review", "risk:medium"], events=[self.labeled("boss")],
+            admins={"boss"}, comments=[self.sticky("needs-review")],
+        )
+        original = github.graphql
+
+        def graphql_then_unlabel(query, variables):
+            github.labels = []
+            return original(query, variables)
+
+        github.graphql = graphql_then_unlabel
+        self.run_with(github, action="labeled", label="reviewed")
         self.assertEqual(len(github.auto_merge_calls()), 1)
+        self.assertEqual(github.statuses(), ["pending"])
+
+    def test_base_branch_change_while_posting_skips_auto_merge(self):
+        github = FakeGitHub(self.docs, later={"base_ref": "main"}, later_from=3)
+        self.run_with(github)
+        self.assertEqual(github.auto_merge_calls(), [])
         self.assertEqual(github.statuses(), ["pending"])
 
 
