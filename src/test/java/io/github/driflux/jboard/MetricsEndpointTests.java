@@ -103,6 +103,16 @@ class MetricsEndpointTests {
 		assertThat(metrics).contains("hikaricp_connections_active{").contains("hikaricp_connections_pending{");
 	}
 
+	@Test
+	void prometheusIsServedOnlyOnTheManagementPort() throws Exception {
+		HttpResponse<String> publicPort = HttpClient.newHttpClient()
+			.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/prometheus")).build(),
+					HttpResponse.BodyHandlers.ofString());
+
+		assertThat(scrape()).contains("jboard_collect_seconds_count");
+		assertThat(publicPort.statusCode()).isEqualTo(404);
+	}
+
 	String scrape() throws Exception {
 		HttpResponse<String> response = HttpClient.newHttpClient()
 			.send(HttpRequest.newBuilder(URI.create("http://localhost:" + managementPort + "/actuator/prometheus")).build(),

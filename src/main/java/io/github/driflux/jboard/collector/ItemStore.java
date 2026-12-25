@@ -28,9 +28,13 @@ public class ItemStore {
 
 	private final TransactionTemplate transactions;
 
-	ItemStore(EntityManager entityManager, JPAQueryFactory queryFactory, PlatformTransactionManager transactionManager) {
+	private final CollectMetrics metrics;
+
+	ItemStore(EntityManager entityManager, JPAQueryFactory queryFactory, PlatformTransactionManager transactionManager,
+			CollectMetrics metrics) {
 		this.entityManager = entityManager;
 		this.queryFactory = queryFactory;
+		this.metrics = metrics;
 		this.transactions = new TransactionTemplate(transactionManager);
 		this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 	}
@@ -62,6 +66,7 @@ public class ItemStore {
 				continue;
 			}
 			if (insert(candidate, tagRules)) {
+				metrics.countNewItem();
 				knownGuids.add(candidate.getGuidHash());
 				knownLinks.add(candidate.getLinkHash());
 				saved++;

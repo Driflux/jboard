@@ -96,9 +96,15 @@ public class FeedCollector {
 				return Run.SKIPPED;
 			}
 			long started = System.nanoTime();
-			Collected collected = collect(source);
-			metrics.record(collected.outcome(), started);
-			return collected.recorded() ? Run.DONE : Run.DISCARDED;
+			Outcome outcome = Outcome.FAILED;
+			try {
+				Collected collected = collect(source);
+				outcome = collected.outcome();
+				return collected.recorded() ? Run.DONE : Run.DISCARDED;
+			}
+			finally {
+				metrics.record(outcome, started);
+			}
 		}
 		finally {
 			inFlight.remove(sourceId);
@@ -123,7 +129,6 @@ public class FeedCollector {
 			switch (result) {
 				case Fetched fetched -> {
 					int saved = itemStore.saveNew(source, parser.parse(fetched.body(), feedUrl), clock.instant());
-					metrics.addNewItems(saved);
 					Instant now = clock.instant();
 					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordFetched(now, fetched.validators().etag(),
 							fetched.validators().lastModified(), fetched.movedPermanentlyTo(), schedule.afterSuccess(now)));

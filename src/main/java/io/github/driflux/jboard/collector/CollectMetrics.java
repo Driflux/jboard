@@ -37,8 +37,8 @@ class CollectMetrics {
 		durations.get(outcome).record(System.nanoTime() - startedNanos, TimeUnit.NANOSECONDS);
 	}
 
-	void addNewItems(int count) {
-		newItems.increment(count);
+	void countNewItem() {
+		newItems.increment();
 	}
 
 }

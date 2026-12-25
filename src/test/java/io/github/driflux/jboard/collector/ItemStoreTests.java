@@ -1,12 +1,20 @@
 package io.github.driflux.jboard.collector;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import io.github.driflux.jboard.TestcontainersConfiguration;
+import io.github.driflux.jboard.item.Item;
 import io.github.driflux.jboard.source.Category;
 import io.github.driflux.jboard.source.Source;
 import io.github.driflux.jboard.source.SourceType;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,10 +26,12 @@ import java.util.concurrent.Future;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.AdditionalAnswers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Import(TestcontainersConfiguration.class)
@@ -42,6 +52,12 @@ class ItemStoreTests {
 	@Autowired
 	JdbcTemplate jdbc;
 
+	@Autowired
+	JPAQueryFactory queryFactory;
+
+	@Autowired
+	PlatformTransactionManager transactionManager;
+
 	Source source;
 
 	Source other;
@@ -60,6 +76,20 @@ class ItemStoreTests {
 			entityManager.persist(source);
 			entityManager.persist(other);
 		});
+	}
+
+	@Test
+	void everyCommittedItemIsCountedEvenWhenALaterItemFails() {
+		SimpleMeterRegistry registry = new SimpleMeterRegistry();
+		EntityManager failingOnSecond = mock(EntityManager.class, AdditionalAnswers.delegatesTo(entityManager));
+		doThrow(new PersistenceException("disk full")).when(failingOnSecond)
+			.persist(argThat(candidate -> candidate instanceof Item item && item.getTitle().equals("title urn:2")));
+		ItemStore failing = new ItemStore(failingOnSecond, queryFactory, transactionManager, new CollectMetrics(registry));
+
+		assertThatThrownBy(() -> failing.saveNew(source, entries(1, 3), NOW)).isInstanceOf(PersistenceException.class);
+
+		assertThat(itemCount()).isEqualTo(1);
+		assertThat(registry.get("jboard.items.new").counter().count()).isEqualTo(1);
 	}
 
 	@Test
