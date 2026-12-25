@@ -86,20 +86,21 @@ class ItemFeedTests {
 	}
 
 	@Test
-	void pagesByCursorInListedOrderWithoutGapsOrRepeats() {
+	void pagesThroughItemsSharingOneTimestampWithoutGapsOrRepeats() {
+		Instant sameMicrosecond = NOW.minus(1, ChronoUnit.DAYS).plusNanos(123_456_000);
 		List<Long> created = IntStream.range(0, ItemFeed.PAGE_SIZE + 6)
-			.mapToObj(n -> item(source, "글 " + n, null, NOW.minusSeconds(n / 2)))
+			.mapToObj(n -> item(source, "글 " + n, null, sameMicrosecond))
 			.toList();
 
 		FeedPage first = feed.page(FeedQuery.latest());
-		FeedPage second = feed.page(new FeedQuery(Optional.empty(), Optional.empty(), Optional.empty(), first.next()));
+		Optional<FeedCursor> after = FeedCursor.parse(first.next().orElseThrow().token());
+		FeedPage second = feed.page(new FeedQuery(Optional.empty(), Optional.empty(), Optional.empty(), after));
 
 		assertThat(first.items()).hasSize(ItemFeed.PAGE_SIZE);
-		assertThat(first.next()).isPresent();
+		assertThat(first.items()).allSatisfy(card -> assertThat(card.listedAt()).isEqualTo(sameMicrosecond));
 		assertThat(second.items()).hasSize(6);
 		assertThat(second.next()).isEmpty();
-		List<Long> newestFirstThenHigherId = IntStream.range(0, created.size()).mapToObj(n -> created.get(n ^ 1)).toList();
-		assertThat(Stream.concat(ids(first).stream(), ids(second).stream())).containsExactlyElementsOf(newestFirstThenHigherId);
+		assertThat(Stream.concat(ids(first).stream(), ids(second).stream())).containsExactlyElementsOf(created.reversed());
 	}
 
 	@Test

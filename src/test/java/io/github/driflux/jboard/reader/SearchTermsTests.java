@@ -28,6 +28,7 @@ class SearchTermsTests {
 	@Test
 	void boundsInputLengthAndTermCount() {
 		assertThat(SearchTerms.parse("가".repeat(300)).orElseThrow().terms().getFirst()).hasSize(SearchTerms.MAX_INPUT_LENGTH);
+		assertThat(SearchTerms.parse("가".repeat(99) + "😀😀").orElseThrow().terms().getFirst()).isEqualTo("가".repeat(99) + "😀");
 		assertThat(SearchTerms.parse("aa bb cc dd ee ff gg hh ii jj kk ll").orElseThrow().terms()).hasSize(SearchTerms.MAX_TERMS);
 	}
 

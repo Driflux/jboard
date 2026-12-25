@@ -23,8 +23,7 @@ public record SearchTerms(List<String> terms) {
 		if (input == null) {
 			return Optional.empty();
 		}
-		String bounded = input.length() > MAX_INPUT_LENGTH ? input.substring(0, MAX_INPUT_LENGTH) : input;
-		List<String> terms = Arrays.stream(withoutOperators(bounded).split("\\s+"))
+		List<String> terms = Arrays.stream(boundedWithoutOperators(input).split("\\s+"))
 			.filter(term -> term.codePointCount(0, term.length()) >= MIN_TERM_LENGTH)
 			.distinct()
 			.limit(MAX_TERMS)
@@ -32,8 +31,9 @@ public record SearchTerms(List<String> terms) {
 		return terms.isEmpty() ? Optional.empty() : Optional.of(new SearchTerms(terms));
 	}
 
-	private static String withoutOperators(String input) {
+	private static String boundedWithoutOperators(String input) {
 		return input.codePoints()
+			.limit(MAX_INPUT_LENGTH)
 			.map(c -> BOOLEAN_OPERATORS.indexOf(c) >= 0 ? ' ' : c)
 			.collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
 			.toString();
