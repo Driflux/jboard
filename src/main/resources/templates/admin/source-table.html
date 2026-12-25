@@ -10,6 +10,7 @@
 		<th scope="col">상태</th>
 		<th scope="col">글</th>
 		<th scope="col">마지막 성공</th>
+		<th scope="col">마지막 새 글</th>
 		<th scope="col">연속 실패</th>
 		<th scope="col">최근 오류</th>
 		<th scope="col">작업</th>
@@ -22,11 +23,12 @@
 			<span class="feed-url" th:text="${row.feedUrl}">피드</span>
 		</th>
 		<td th:text="${row.categoryName}">카테고리</td>
-		<td class="lifecycle" th:text="${labels[row.lifecycle]}">상태</td>
+		<td class="health" th:attr="data-health=${row.health}" th:text="${row.health.label()}">상태</td>
 		<td th:text="${row.itemCount}">0</td>
-		<td th:text="${time.format(row.lastSuccessAt)}">시각</td>
-		<td th:text="${row.consecutiveFailures}">0</td>
-		<td th:text="${row.lastError ?: '없음'}">오류</td>
+		<td class="last-success" th:text="${time.format(row.lastSuccessAt)}">시각</td>
+		<td class="last-new-item" th:text="${time.format(row.lastNewItemAt)}">시각</td>
+		<td class="failures" th:text="${row.consecutiveFailures}">0</td>
+		<td class="last-error" th:text="${row.lastError ?: '없음'}">오류</td>
 		<td class="actions">
 			<form th:if="${row.lifecycle.canCollect()}" th:action="@{/admin/sources/{id}/collect(id=${row.id})}" method="post">
 				<button type="submit" th:attr="aria-label=${row.name} + ' 지금 수집'">지금 수집</button>
