@@ -134,6 +134,26 @@ class HealthThresholdAdminTests {
 	}
 
 	@Test
+	void invalidOverrideNextToABlankOneKeepsEveryStoredOverride() throws Exception {
+		long id = register("릴리스 노트", "/releases.atom");
+		jdbc.sql("UPDATE source SET unstable_failures = 3, broken_failures = 8, dormant_days = 365 WHERE id = ?").param(id).update();
+
+		HttpResponse<String> response = admin.submit("/admin/sources/" + id + "/health-thresholds", "form.threshold-form",
+				Map.of("unstableFailures", "", "brokenFailures", "8", "dormantDays", "3651"));
+
+		assertThat(response.statusCode()).isEqualTo(200);
+		Document form = Jsoup.parse(response.body());
+		assertThat(form.select("#dormantDays[aria-invalid=true][aria-describedby=dormantDays-error]")).hasSize(1);
+		assertThat(form.select("#dormantDays-error").text()).isEqualTo("1~3650 사이의 정수를 입력하세요.");
+		assertThat(form.select("#unstableFailures[aria-invalid]")).isEmpty();
+		assertThat(form.select("#unstableFailures").val()).isEmpty();
+		assertThat(jdbc.sql("SELECT unstable_failures, broken_failures, dormant_days FROM source WHERE id = ?").param(id).query().singleRow())
+			.containsEntry("unstable_failures", 3)
+			.containsEntry("broken_failures", 8)
+			.containsEntry("dormant_days", 365);
+	}
+
+	@Test
 	void unknownSourceIsNotFoundAndAnonymousVisitorIsSentToLogin() throws Exception {
 		assertThat(admin.get("/admin/sources/999999/health-thresholds").statusCode()).isEqualTo(404);
 
