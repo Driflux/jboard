@@ -50,12 +50,15 @@ public class NewItemsAlert {
 	}
 
 	private Flow currentFlow() {
-		long collecting = jdbc.sql("SELECT COUNT(*) FROM source WHERE lifecycle = 'ACTIVE'").query(Long.class).single();
-		long recent = jdbc.sql("SELECT COUNT(*) FROM item WHERE collected_at >= ?")
+		boolean collecting = jdbc.sql("SELECT EXISTS (SELECT 1 FROM source WHERE lifecycle = 'ACTIVE')").query(Boolean.class).single();
+		if (!collecting) {
+			return Flow.FLOWING;
+		}
+		boolean recent = jdbc.sql("SELECT EXISTS (SELECT 1 FROM item WHERE collected_at >= ?)")
 			.param(LocalDateTime.ofInstant(clock.instant().minus(window), ZoneOffset.UTC))
-			.query(Long.class)
+			.query(Boolean.class)
 			.single();
-		return collecting > 0 && recent == 0 ? Flow.QUIET : Flow.FLOWING;
+		return recent ? Flow.FLOWING : Flow.QUIET;
 	}
 
 	private static String describe(Duration window) {

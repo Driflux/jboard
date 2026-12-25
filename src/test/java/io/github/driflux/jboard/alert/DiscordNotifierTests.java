@@ -9,10 +9,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.net.URI;
-import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 class DiscordNotifierTests {
@@ -21,28 +21,21 @@ class DiscordNotifierTests {
 	static WireMockExtension server = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
 
 	@Test
-	void longMessageIsSentInPiecesThatFitDiscordsLimitAndKeepEveryLine() {
+	void messageIsPostedOnceWithoutMentionsAndCutToDiscordsLimit() {
 		server.stubFor(post("/webhook").willReturn(aResponse().withStatus(204)));
-		String line = "- " + "가".repeat(98);
-		String message = String.join("\n", Collections.nCopies(50, line));
 
-		boolean sent = new DiscordNotifier(URI.create(server.baseUrl() + "/webhook")).send(message);
+		boolean sent = new DiscordNotifier(URI.create(server.baseUrl() + "/webhook")).send("@everyone " + "가".repeat(2500));
 
 		JsonMapper json = JsonMapper.builder().build();
-		List<String> contents = server.findAll(postRequestedFor(urlEqualTo("/webhook")))
+		List<JsonNode> bodies = server.findAll(postRequestedFor(urlEqualTo("/webhook")))
 			.stream()
-			.map(request -> json.readTree(request.getBodyAsString()).get("content").asString())
+			.map(request -> json.readTree(request.getBodyAsString()))
 			.toList();
 		assertThat(sent).isTrue();
-		assertThat(contents).hasSizeGreaterThan(1).allSatisfy(content -> assertThat(content.length()).isLessThanOrEqualTo(2000));
-		assertThat(String.join("\n", contents)).isEqualTo(message);
-	}
-
-	@Test
-	void lineLongerThanTheLimitIsCut() {
-		List<String> contents = DiscordNotifier.contents("x".repeat(4500));
-
-		assertThat(contents).extracting(String::length).containsExactly(2000, 2000, 500);
+		assertThat(bodies).singleElement().satisfies(body -> {
+			assertThat(body.get("content").asString()).hasSize(2000).startsWith("@everyone 가");
+			assertThat(body.get("allowed_mentions").get("parse")).isEmpty();
+		});
 	}
 
 	@Test

@@ -118,11 +118,60 @@ class DiscordAlertTests {
 		List<JsonNode> sent = webhookBodies();
 		assertThat(sent).hasSize(1);
 		assertThat(sent.getFirst().get("content").asString()).isEqualTo("""
-				[jboard] 출처 상태 하루 요약
-				불안정 1곳
-				- 흔들리는 블로그: 연속 실패 %d회, 최근 오류 HTTP 503
-				휴면 1곳
-				- 쉬는 블로그: 마지막 새 글 2026-01-03""".formatted(threshold("unstable_failures")));
+				[jboard] 출처 상태 하루 요약: 불안정 1곳, 휴면 1곳
+				- [불안정] 흔들리는 블로그: 연속 실패 %d회, 최근 오류 HTTP 503
+				- [휴면] 쉬는 블로그: 마지막 새 글 2026-01-03""".formatted(threshold("unstable_failures")));
+	}
+
+	@Test
+	void sourceThatChangesStateBeforeTheDigestIsSummarizedOnceInItsCurrentState() {
+		long id = source("흔들리는 블로그", "/unstable.rss");
+		jdbc.sql("UPDATE source SET consecutive_failures = ?, last_error = 'HTTP 503' WHERE id = ?")
+			.params(threshold("unstable_failures"), id)
+			.update();
+		sourceAlerts.check();
+		jdbc.sql("UPDATE source SET consecutive_failures = 0 WHERE id = ?").param(id).update();
+		insertItem(id, Instant.parse("2025-06-01T00:00:00Z"));
+
+		sourceAlerts.digest();
+		sourceAlerts.check();
+		sourceAlerts.digest();
+
+		List<JsonNode> sent = webhookBodies();
+		assertThat(sent).hasSize(1);
+		assertThat(sent.getFirst().get("content").asString())
+			.isEqualTo("[jboard] 출처 상태 하루 요약: 휴면 1곳\n- [휴면] 흔들리는 블로그: 마지막 새 글 2025-06-01");
+	}
+
+	@Test
+	void sourcesAlreadyReportedAreNotRepeatedWhenALaterMessageFails() {
+		server.stubFor(post("/webhook").inScenario("discord").whenScenarioStateIs(Scenario.STARTED)
+			.willReturn(aResponse().withStatus(204))
+			.willSetStateTo("failing"));
+		server.stubFor(post("/webhook").inScenario("discord").whenScenarioStateIs("failing")
+			.willReturn(aResponse().withStatus(429))
+			.willSetStateTo("recovered"));
+		server.stubFor(post("/webhook").inScenario("discord").whenScenarioStateIs("recovered")
+			.willReturn(aResponse().withStatus(204)));
+		List<String> names = List.of("블로그 하나", "블로그 둘", "블로그 셋");
+		for (String name : names) {
+			long id = source(name, "/gone-" + names.indexOf(name) + ".rss");
+			jdbc.sql("UPDATE source SET consecutive_failures = ?, last_error = ? WHERE id = ?")
+				.params(threshold("broken_failures"), "오류 ".repeat(300), id)
+				.update();
+		}
+
+		sourceAlerts.check();
+		sourceAlerts.check();
+		sourceAlerts.check();
+
+		List<String> contents = webhookBodies().stream().map(body -> body.get("content").asString()).toList();
+		assertThat(contents).hasSize(3);
+		List<String> first = names.stream().filter(contents.get(0)::contains).toList();
+		List<String> retried = names.stream().filter(contents.get(2)::contains).toList();
+		assertThat(first).hasSize(2);
+		assertThat(contents.get(1)).isEqualTo(contents.get(2));
+		assertThat(retried).singleElement().isNotIn(first);
 	}
 
 	@Test

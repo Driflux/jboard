@@ -5,3 +5,5 @@ CREATE TABLE alert_state (
     updated_at DATETIME(6) NOT NULL,
     PRIMARY KEY (subject)
 );
+
+ALTER TABLE item ADD INDEX idx_item_collected_at (collected_at);

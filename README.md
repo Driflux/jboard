@@ -23,3 +23,4 @@
 - Grafana: `http://127.0.0.1:3000`(서버 안에서만 열림). 계정은 `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD`
 - 앱 지표와 헬스 체크는 관리 포트 8081의 `/actuator/prometheus`, `/actuator/health`에 있고 호스트에 열지 않습니다
 - `JBOARD_DISCORD_WEBHOOK_URL`: Discord 채널 웹훅 주소. 비어 있으면 `docker compose`가 시작하지 않습니다. 저장소에 올리지 않습니다
+- `JBOARD_COLLECTOR_SCHEDULING_ENABLED`: `true`여야 자동 수집과 앱의 Discord 알림(출처 끊김, 불안정·휴면 하루 요약, 새 글 0건)이 돕니다. 기본은 `false`
