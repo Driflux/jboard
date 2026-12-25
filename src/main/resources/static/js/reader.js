@@ -2,6 +2,7 @@
 	const wide = window.matchMedia("(min-width: 64rem)");
 	const status = document.getElementById("reader-status");
 	let latestPreview = 0;
+	let latestAction = 0;
 
 	const fetchPage = async (url) => {
 		const response = await fetch(url, { headers: { Accept: "text/html" } });
@@ -47,12 +48,15 @@
 			return;
 		}
 		link.setAttribute("aria-busy", "true");
+		const action = ++latestAction;
 		try {
 			const fetched = await fetchPage(link.href);
 			const count = fetched.querySelectorAll("#feed .item").length;
 			const firstNew = appendDays(fetched);
 			announce(`글 ${count}개를 더 불러왔습니다.`);
-			firstNew?.querySelector(wide.matches ? ".to-preview" : ".to-original")?.focus();
+			if (action === latestAction) {
+				firstNew?.querySelector(wide.matches ? ".to-preview" : ".to-original")?.focus();
+			}
 		} catch {
 			window.location.assign(link.href);
 		}
@@ -60,6 +64,7 @@
 
 	const showPreview = async (link) => {
 		const request = ++latestPreview;
+		const action = ++latestAction;
 		try {
 			const fetched = await fetchPage(link.href);
 			if (request !== latestPreview) {
@@ -70,7 +75,9 @@
 			document.querySelectorAll(".to-preview[aria-current]").forEach((current) => current.removeAttribute("aria-current"));
 			link.setAttribute("aria-current", "true");
 			window.history.replaceState(null, "", link.href);
-			preview.focus();
+			if (action === latestAction) {
+				preview.focus();
+			}
 		} catch {
 			if (request === latestPreview) {
 				window.location.assign(link.href);
