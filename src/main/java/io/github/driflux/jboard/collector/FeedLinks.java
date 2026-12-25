@@ -40,7 +40,12 @@ final class FeedLinks {
 				int commentEnd = html.indexOf("-->", tagStart + 4);
 				position = commentEnd < 0 ? html.length() : commentEnd + 3;
 			}
-			else if (isLinkTag(tagStart)) {
+			else if (isTag(tagStart, "script") || isTag(tagStart, "style")) {
+				String closing = isTag(tagStart, "script") ? "</script" : "</style";
+				int rawTextEnd = indexOfIgnoringCase(closing, tagStart + 1);
+				position = rawTextEnd < 0 ? html.length() : rawTextEnd + closing.length();
+			}
+			else if (isTag(tagStart, "link")) {
 				position = tagStart + 5;
 				Map<String, String> attributes = attributes();
 				if (isFeedLink(attributes)) {
@@ -54,11 +59,20 @@ final class FeedLinks {
 		return List.copyOf(feeds);
 	}
 
-	private boolean isLinkTag(int tagStart) {
-		int afterName = tagStart + 5;
-		return html.regionMatches(true, tagStart + 1, "link", 0, 4)
+	private boolean isTag(int tagStart, String name) {
+		int afterName = tagStart + 1 + name.length();
+		return html.regionMatches(true, tagStart + 1, name, 0, name.length())
 				&& (afterName == html.length() || isSpace(html.charAt(afterName)) || html.charAt(afterName) == '/'
 						|| html.charAt(afterName) == '>');
+	}
+
+	private int indexOfIgnoringCase(String needle, int from) {
+		for (int i = from; i <= html.length() - needle.length(); i++) {
+			if (html.regionMatches(true, i, needle, 0, needle.length())) {
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	private Map<String, String> attributes() {

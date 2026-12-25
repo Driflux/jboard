@@ -57,6 +57,17 @@ class FeedLinksTests {
 	}
 
 	@Test
+	void ignoresLinkExamplesInsideScriptAndStyle() {
+		String html = """
+				<SCRIPT>const a = '<link rel="alternate" type="application/rss+xml" href="/a.xml">';</SCRIPT>
+				<style>/* <link rel="alternate" type="application/rss+xml" href="/b.xml"> */</style>
+				<link rel="alternate" type="application/rss+xml" href="/feed.xml">
+				<script src="/app.js">""";
+
+		assertThat(FeedLinks.in(html, PAGE, 1)).containsExactly(URI.create("https://blog.example.com/feed.xml"));
+	}
+
+	@Test
 	void stopsScanningOnceLimitIsReached() {
 		String html = """
 				<link rel="alternate" type="application/rss+xml" href="/1.xml">
@@ -69,7 +80,8 @@ class FeedLinksTests {
 
 	@Test
 	void scansHostileMarkupInLinearTime() {
-		String html = "<link " + "a".repeat(2_000_000) + " " + "<link b c d ".repeat(200_000) + "<link x='" + "y".repeat(1_000_000);
+		String html = "<link " + "a".repeat(2_000_000) + " " + "<link b c d ".repeat(200_000) + "<script>" + "</scrip".repeat(100_000)
+				+ "<link x='" + "y".repeat(1_000_000);
 
 		assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertThat(FeedLinks.in(html, PAGE, 3)).isEmpty());
 	}
