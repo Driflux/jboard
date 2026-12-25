@@ -78,9 +78,12 @@ public class Source {
 
 	public void edit(String name, String siteUrl, String feedUrl, Category category, Instant now) {
 		if (!this.feedUrl.equals(feedUrl)) {
+			boolean followsObservedMove = feedUrl.equals(movedToUrl);
 			this.etag = null;
 			this.lastModified = null;
-			this.nextFetchAt = now;
+			if (!(followsObservedMove && isWaitingAfterFailure(now))) {
+				this.nextFetchAt = now;
+			}
 			this.movedToUrl = null;
 		}
 		this.name = name;

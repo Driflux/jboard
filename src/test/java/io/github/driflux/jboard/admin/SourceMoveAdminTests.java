@@ -13,6 +13,11 @@ import io.github.driflux.jboard.collector.FeedCollector;
 import io.github.driflux.jboard.collector.LoopbackAllowedConfiguration;
 import java.io.InputStream;
 import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.BeforeEach;
@@ -116,6 +121,47 @@ class SourceMoveAdminTests {
 	}
 
 	@Test
+	void suggestionWithdrawnAfterThePageWasShownIsConflict() throws Exception {
+		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(301).withHeader("Location", "/new.rss")));
+		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(200).withBody(fixture())));
+		long id = register("이사한 블로그", "/old.rss");
+		collector.collectIfDue(id);
+		Element form = row(id).selectFirst("form[action$=/accept-move]");
+		Map<String, String> fields = new LinkedHashMap<>();
+		form.select("input[type=hidden]").forEach(input -> fields.put(input.attr("name"), input.val()));
+
+		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(200).withBody(fixture())));
+		makeDue(id);
+		collector.collectIfDue(id);
+		HttpResponse<String> response = admin.post(form.attr("action"), fields);
+
+		assertThat(fields).containsEntry("feedUrl", server.baseUrl() + "/new.rss");
+		assertThat(response.statusCode()).isEqualTo(409);
+		assertThat(feedUrl(id)).isEqualTo(server.baseUrl() + "/old.rss");
+	}
+
+	@Test
+	void approvalWhileTheNewAddressAskedToWaitKeepsTheWait() throws Exception {
+		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(301).withHeader("Location", "/new.rss")));
+		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(200).withBody(fixture())));
+		long id = register("이사한 블로그", "/old.rss");
+		collector.collectIfDue(id);
+		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(429).withHeader("Retry-After", "3600")));
+		makeDue(id);
+		collector.collectIfDue(id);
+		Instant waitUntil = nextFetchAt(id);
+		assertThat(waitUntil).isAfter(Instant.now().plus(50, ChronoUnit.MINUTES));
+		assertThat(row(id).select(".health").text()).isEqualTo("주소 이전");
+
+		admin.submit("/admin/sources", "form[action$=/accept-move]", Map.of());
+
+		assertThat(feedUrl(id)).isEqualTo(server.baseUrl() + "/new.rss");
+		assertThat(nextFetchAt(id)).isEqualTo(waitUntil);
+		collector.collectIfDue(id);
+		server.verify(2, getRequestedFor(urlEqualTo("/new.rss")));
+	}
+
+	@Test
 	void approvalIsRefusedWhenAnotherSourceAlreadyUsesTheNewAddress() throws Exception {
 		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(301).withHeader("Location", "/new.rss")));
 		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(200).withBody(fixture())));
@@ -144,6 +190,14 @@ class SourceMoveAdminTests {
 
 	String feedUrl(long id) {
 		return jdbc.sql("SELECT feed_url FROM source WHERE id = ?").param(id).query(String.class).single();
+	}
+
+	Instant nextFetchAt(long id) {
+		return jdbc.sql("SELECT next_fetch_at FROM source WHERE id = ?")
+			.param(id)
+			.query(LocalDateTime.class)
+			.single()
+			.toInstant(ZoneOffset.UTC);
 	}
 
 	void makeDue(long id) {
