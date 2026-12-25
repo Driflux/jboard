@@ -47,7 +47,7 @@ public class CollectorScheduler {
 				executor.submit(() -> {
 					permits.acquireUninterruptibly();
 					try {
-						collector.collect(sourceId);
+						collector.collectIfDue(sourceId);
 					}
 					catch (RuntimeException e) {
 						log.error("collect crashed source={}", sourceId, e);

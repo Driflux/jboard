@@ -99,10 +99,12 @@ class SourceAdminController {
 
 	@PostMapping("/{id}/collect")
 	String collect(@PathVariable long id, RedirectAttributes redirect) {
-		SourceAdmin.CollectOutcome outcome = admin.collectNow(id);
-		redirect.addFlashAttribute("message", outcome.error()
-			.map(error -> "수집하지 못했습니다: " + error)
-			.orElse("수집했습니다. 새 글 " + outcome.newItems() + "개."));
+		redirect.addFlashAttribute("message", switch (admin.collectNow(id)) {
+			case SourceAdmin.CollectOutcome.Collected collected -> "수집했습니다. 새 글 " + collected.newItems() + "개.";
+			case SourceAdmin.CollectOutcome.Failed failed -> "수집하지 못했습니다: " + failed.error();
+			case SourceAdmin.CollectOutcome.Waiting waiting -> "실패 뒤 재시도 대기 중이라 수집하지 않았습니다. "
+					+ TIME.format(waiting.until()) + " 이후에 다시 수집합니다.";
+		});
 		return "redirect:/admin/sources";
 	}
 

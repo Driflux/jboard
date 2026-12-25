@@ -47,6 +47,9 @@ class CollectionIntegrationTests {
 	CollectorScheduler scheduler;
 
 	@Autowired
+	FeedCollector collector;
+
+	@Autowired
 	EntityManager entityManager;
 
 	@Autowired
@@ -214,6 +217,22 @@ class CollectionIntegrationTests {
 		scheduler.collectDue();
 
 		server.verify(0, anyRequestedFor(anyUrl()));
+	}
+
+	@Test
+	void scheduledCollectionRechecksLifecycleAndDueTimeRightBeforeFetching() throws IOException {
+		server.stubFor(get("/feed.rss").willReturn(aResponse().withStatus(200).withBody(fixture("aws-architecture-blog.rss"))));
+		long sourceId = dueSource("/feed.rss");
+
+		jdbc.update("UPDATE source SET lifecycle = 'PAUSED' WHERE id = ?", sourceId);
+		collector.collectIfDue(sourceId);
+		jdbc.update("UPDATE source SET lifecycle = 'ACTIVE', next_fetch_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR WHERE id = ?", sourceId);
+		collector.collectIfDue(sourceId);
+
+		assertThat(server.getAllServeEvents()).isEmpty();
+		makeDue(sourceId);
+		collector.collectIfDue(sourceId);
+		assertThat(server.getAllServeEvents()).hasSize(1);
 	}
 
 	long dueSource(String path) {

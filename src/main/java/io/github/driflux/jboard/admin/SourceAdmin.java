@@ -5,10 +5,14 @@ import io.github.driflux.jboard.source.Category;
 import io.github.driflux.jboard.source.Source;
 import io.github.driflux.jboard.source.SourceType;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.time.Clock;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -33,25 +37,25 @@ class SourceAdmin {
 	}
 
 	Map<String, String> register(SourceForm form) {
-		return transactions.execute(status -> {
+		return retryingOnceOnConflict(() -> transactions.execute(status -> {
 			Map<String, String> errors = errorsWithUniqueFeed(form, Optional.empty());
 			if (errors.isEmpty()) {
 				entityManager.persist(new Source(SourceType.RSS, form.name(), form.siteUrl(), form.feedUrl(),
 						category(form.category()), clock.instant()));
 			}
 			return errors;
-		});
+		}));
 	}
 
 	Map<String, String> update(long id, SourceForm form) {
-		return transactions.execute(status -> {
-			Source source = find(id);
+		return retryingOnceOnConflict(() -> transactions.execute(status -> {
+			Source source = lock(id);
 			Map<String, String> errors = errorsWithUniqueFeed(form, Optional.of(id));
 			if (errors.isEmpty()) {
 				source.edit(form.name(), form.siteUrl(), form.feedUrl(), category(form.category()), clock.instant());
 			}
 			return errors;
-		});
+		}));
 	}
 
 	SourceForm form(long id) {
@@ -66,7 +70,7 @@ class SourceAdmin {
 	}
 
 	void resume(long id) {
-		change(id, source -> source.resume(clock.instant()));
+		change(id, Source::resume);
 	}
 
 	void archive(long id) {
@@ -74,25 +78,57 @@ class SourceAdmin {
 	}
 
 	CollectOutcome collectNow(long id) {
-		long before = transactions.execute(status -> {
+		Optional<Long> before = transactions.execute(status -> {
 			Source source = find(id);
 			if (!source.getLifecycle().canCollect()) {
 				throw new IllegalStateException(source.getLifecycle() + " cannot be collected");
 			}
-			return itemCount(id);
+			return source.isWaitingAfterFailure(clock.instant()) ? Optional.empty() : Optional.of(itemCount(id));
 		});
+		if (before.isEmpty()) {
+			return new CollectOutcome.Waiting(transactions.execute(status -> find(id).getNextFetchAt()));
+		}
 		collector.collect(id);
 		return transactions.execute(status -> {
 			Source source = find(id);
-			return new CollectOutcome(itemCount(id) - before, Optional.ofNullable(source.getLastError()));
+			return Optional.ofNullable(source.getLastError())
+				.<CollectOutcome>map(CollectOutcome.Failed::new)
+				.orElseGet(() -> new CollectOutcome.Collected(itemCount(id) - before.get()));
 		});
 	}
 
-	record CollectOutcome(long newItems, Optional<String> error) {
+	sealed interface CollectOutcome {
+
+		record Collected(long newItems) implements CollectOutcome {
+		}
+
+		record Failed(String error) implements CollectOutcome {
+		}
+
+		record Waiting(Instant until) implements CollectOutcome {
+		}
+
 	}
 
 	private void change(long id, Consumer<Source> transition) {
-		transactions.executeWithoutResult(status -> transition.accept(find(id)));
+		transactions.executeWithoutResult(status -> transition.accept(lock(id)));
+	}
+
+	private static Map<String, String> retryingOnceOnConflict(Supplier<Map<String, String>> attempt) {
+		try {
+			return attempt.get();
+		}
+		catch (DataIntegrityViolationException e) {
+			return attempt.get();
+		}
+	}
+
+	private Source lock(long id) {
+		Source source = entityManager.find(Source.class, id, LockModeType.PESSIMISTIC_WRITE);
+		if (source == null) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+		}
+		return source;
 	}
 
 	private Source find(long id) {

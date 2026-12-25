@@ -12,10 +12,13 @@ import io.github.driflux.jboard.collector.CollectorScheduler;
 import io.github.driflux.jboard.collector.LoopbackAllowedConfiguration;
 import java.io.InputStream;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -119,7 +122,7 @@ class SourceAdminTests {
 	}
 
 	@Test
-	void pausedSourceIsSkippedUntilResumedThenCollectedSoon() throws Exception {
+	void pausedSourceIsSkippedUntilResumed() throws Exception {
 		server.stubFor(get("/feed.rss").willReturn(aResponse().withStatus(200).withBody(fixture("aws-architecture-blog.rss"))));
 		register("AWS 아키텍처", "/feed.rss", "cloud");
 
@@ -130,9 +133,58 @@ class SourceAdminTests {
 
 		act("resume");
 		LocalDateTime next = jdbc.sql("SELECT next_fetch_at FROM source").query(LocalDateTime.class).single();
-		assertThat(next.toInstant(ZoneOffset.UTC)).isCloseTo(java.time.Instant.now(), within(1, ChronoUnit.MINUTES));
+		assertThat(next.toInstant(ZoneOffset.UTC)).isCloseTo(Instant.now(), within(1, ChronoUnit.MINUTES));
 		scheduler.collectDue();
 		assertThat(server.getAllServeEvents()).hasSize(1);
+	}
+
+	@Test
+	void collectNowRespectsRetryAfterAndResumeKeepsTheWait() throws Exception {
+		server.stubFor(get("/feed.rss").willReturn(aResponse().withStatus(429).withHeader("Retry-After", "3600")));
+		register("AWS 아키텍처", "/feed.rss", "cloud");
+		act("collect");
+
+		act("collect");
+
+		assertThat(admin.page("/admin/sources").select("[role=status]").text()).startsWith("실패 뒤 재시도 대기 중이라 수집하지 않았습니다.");
+		assertThat(server.getAllServeEvents()).hasSize(1);
+		act("pause");
+		act("resume");
+		LocalDateTime next = jdbc.sql("SELECT next_fetch_at FROM source").query(LocalDateTime.class).single();
+		assertThat(next.toInstant(ZoneOffset.UTC)).isAfter(Instant.now().plus(55, ChronoUnit.MINUTES));
+		scheduler.collectDue();
+		assertThat(server.getAllServeEvents()).hasSize(1);
+	}
+
+	@Test
+	void feedUrlChangedDuringCollectionDiscardsTheOldFeedsResult() throws Exception {
+		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(200)
+			.withHeader("ETag", "\"old\"")
+			.withFixedDelay(2000)
+			.withBody(fixture("aws-architecture-blog.rss"))));
+		register("AWS 아키텍처", "/old.rss", "cloud");
+		CompletableFuture<HttpResponse<String>> collecting = CompletableFuture.supplyAsync(() -> {
+			try {
+				return act("collect");
+			}
+			catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		});
+		while (server.getAllServeEvents().isEmpty()) {
+			Thread.sleep(50);
+		}
+
+		HttpResponse<String> edited = admin.submit("/admin/sources/" + sourceId() + "/edit", "form.source-form",
+				Map.of("name", "AWS 아키텍처", "siteUrl", server.baseUrl(), "feedUrl", server.baseUrl() + "/new.rss", "category", "cloud"));
+		collecting.get(10, TimeUnit.SECONDS);
+
+		assertThat(edited.statusCode()).isEqualTo(302);
+
+		Map<String, Object> row = jdbc.sql("SELECT feed_url, etag, last_success_at FROM source").query().singleRow();
+		assertThat(row.get("feed_url")).isEqualTo(server.baseUrl() + "/new.rss");
+		assertThat(row.get("etag")).isNull();
+		assertThat(row.get("last_success_at")).isNull();
 	}
 
 	@Test

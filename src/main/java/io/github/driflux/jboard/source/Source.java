@@ -86,9 +86,12 @@ public class Source {
 		this.lifecycle = lifecycle.pause();
 	}
 
-	public void resume(Instant now) {
+	public void resume() {
 		this.lifecycle = lifecycle.resume();
-		this.nextFetchAt = now;
+	}
+
+	public boolean isWaitingAfterFailure(Instant now) {
+		return consecutiveFailures > 0 && nextFetchAt.isAfter(now);
 	}
 
 	public void archive() {
