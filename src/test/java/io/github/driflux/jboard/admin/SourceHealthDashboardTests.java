@@ -4,6 +4,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import io.github.driflux.jboard.TestcontainersConfiguration;
@@ -25,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @Import({ TestcontainersConfiguration.class, LoopbackAllowedConfiguration.class })
@@ -93,6 +95,19 @@ class SourceHealthDashboardTests {
 		jdbc.sql("UPDATE source SET dormant_days = ? WHERE id = ?").params(dormantDays + 10, id).update();
 
 		assertThat(row(id).select(".health").text()).isEqualTo("정상");
+	}
+
+	@Test
+	void databaseRejectsThresholdsBelowOneButAllowsAnEmptyOverride() throws Exception {
+		long id = register("블로그", "/blog.rss");
+
+		assertThatThrownBy(() -> jdbc.sql("UPDATE health_threshold SET broken_failures = 0").update())
+			.isInstanceOf(DataAccessException.class)
+			.hasMessageContaining("ck_health_threshold_positive");
+		assertThatThrownBy(() -> jdbc.sql("UPDATE source SET dormant_days = 0 WHERE id = ?").param(id).update())
+			.isInstanceOf(DataAccessException.class)
+			.hasMessageContaining("ck_source_dormant_days_positive");
+		assertThat(jdbc.sql("UPDATE source SET unstable_failures = NULL WHERE id = ?").param(id).update()).isEqualTo(1);
 	}
 
 	long register(String name, String path) throws Exception {
