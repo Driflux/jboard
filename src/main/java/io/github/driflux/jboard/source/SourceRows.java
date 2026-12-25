@@ -31,7 +31,7 @@ public class SourceRows {
 		Instant now = clock.instant();
 		return jdbc.sql("""
 				SELECT s.id, s.name, s.feed_url, c.name AS category_name, s.lifecycle, s.created_at, s.last_success_at,
-				       s.consecutive_failures, s.last_error, s.unstable_failures, s.broken_failures, s.dormant_days,
+				       s.consecutive_failures, s.last_error, s.moved_to_url, s.unstable_failures, s.broken_failures, s.dormant_days,
 				       (SELECT MAX(i.listed_at) FROM item i WHERE i.source_id = s.id) AS last_new_item_at,
 				       (SELECT COUNT(*) FROM item i WHERE i.source_id = s.id) AS item_count
 				FROM source s
@@ -41,13 +41,14 @@ public class SourceRows {
 				SourceLifecycle lifecycle = SourceLifecycle.valueOf(rs.getString("lifecycle"));
 				int failures = rs.getInt("consecutive_failures");
 				Instant lastNewItemAt = instant(rs, "last_new_item_at");
+				String movedToUrl = rs.getString("moved_to_url");
 				HealthThresholds thresholds = defaults.overriddenBy(new Overrides(rs.getObject("unstable_failures", Integer.class),
 						rs.getObject("broken_failures", Integer.class), rs.getObject("dormant_days", Integer.class)));
 				SourceHealth health = SourceHealth.of(
-						new SourceSignals(lifecycle, failures, lastNewItemAt, instant(rs, "created_at")), thresholds, now);
+						new SourceSignals(lifecycle, failures, movedToUrl != null, lastNewItemAt, instant(rs, "created_at")), thresholds, now);
 				return new SourceRow(rs.getLong("id"), rs.getString("name"), rs.getString("feed_url"),
 						rs.getString("category_name"), lifecycle, health, instant(rs, "last_success_at"), lastNewItemAt, failures,
-						rs.getString("last_error"), rs.getLong("item_count"));
+						rs.getString("last_error"), movedToUrl, rs.getLong("item_count"));
 			})
 			.list();
 	}

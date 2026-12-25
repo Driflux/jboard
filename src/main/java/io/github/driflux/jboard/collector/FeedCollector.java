@@ -102,14 +102,14 @@ public class FeedCollector {
 					int saved = itemStore.saveNew(source, parser.parse(fetched.body(), feedUrl), clock.instant());
 					Instant now = clock.instant();
 					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordFetched(now, fetched.validators().etag(),
-							fetched.validators().lastModified(), schedule.afterSuccess(now)));
+							fetched.validators().lastModified(), fetched.movedPermanentlyTo(), schedule.afterSuccess(now)));
 					log.info("collected source={} saved={}", sourceId, saved);
 					return recorded;
 				}
 				case NotModified notModified -> {
 					Instant now = clock.instant();
 					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordNotModified(now, notModified.validators().etag(),
-							notModified.validators().lastModified(), schedule.afterSuccess(now)));
+							notModified.validators().lastModified(), notModified.movedPermanentlyTo(), schedule.afterSuccess(now)));
 					log.info("collected source={} notModified", sourceId);
 					return recorded;
 				}

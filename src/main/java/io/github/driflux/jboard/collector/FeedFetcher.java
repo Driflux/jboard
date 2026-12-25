@@ -33,6 +33,8 @@ public class FeedFetcher {
 
 	private static final Set<Integer> REDIRECT_STATUSES = Set.of(301, 302, 303, 307, 308);
 
+	private static final Set<Integer> PERMANENT_REDIRECT_STATUSES = Set.of(301, 308);
+
 	private final AddressPolicy addressPolicy;
 
 	private final Clock clock;
@@ -66,6 +68,7 @@ public class FeedFetcher {
 	FetchResult fetch(URI feedUrl, ConditionalHeaders validators, RequestBudget budget) {
 		long deadline = System.nanoTime() + limits.totalTimeout().toNanos();
 		URI target = feedUrl;
+		boolean permanent = true;
 		for (int redirects = 0;; redirects++) {
 			HttpResponse<byte[]> response;
 			try {
@@ -85,7 +88,7 @@ public class FeedFetcher {
 				return Failed.of("request failed: " + target.getHost() + ": " + e.getClass().getSimpleName() + ": " + e.getMessage());
 			}
 			if (!REDIRECT_STATUSES.contains(response.statusCode())) {
-				return outcome(response);
+				return outcome(response, redirects > 0 && permanent ? Optional.of(target) : Optional.empty());
 			}
 			if (redirects == limits.maxRedirects()) {
 				return Failed.of("too many redirects: " + feedUrl.getHost());
@@ -94,6 +97,7 @@ public class FeedFetcher {
 			if (next.isEmpty()) {
 				return Failed.of("invalid redirect from " + target.getHost());
 			}
+			permanent &= PERMANENT_REDIRECT_STATUSES.contains(response.statusCode());
 			target = next.get();
 		}
 	}
@@ -177,11 +181,11 @@ public class FeedFetcher {
 		}
 	}
 
-	private FetchResult outcome(HttpResponse<byte[]> response) {
+	private FetchResult outcome(HttpResponse<byte[]> response, Optional<URI> movedPermanentlyTo) {
 		int status = response.statusCode();
 		return switch (status) {
-			case 200 -> new Fetched(response.body(), validators(response), response.uri());
-			case 304 -> new NotModified(validators(response));
+			case 200 -> new Fetched(response.body(), validators(response), response.uri(), movedPermanentlyTo);
+			case 304 -> new NotModified(validators(response), movedPermanentlyTo);
 			case 429, 503 -> new Failed("HTTP " + status, response.headers().firstValue("Retry-After").flatMap(this::retryAfter));
 			default -> Failed.of("HTTP " + status);
 		};

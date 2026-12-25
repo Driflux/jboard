@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -72,8 +73,52 @@ class FeedFetcherTests {
 
 		FetchResult result = fetcher.fetch(url("/releases.atom"), new ConditionalHeaders("W/\"abc\"", null));
 
-		assertThat(result).isEqualTo(new NotModified(ConditionalHeaders.NONE));
+		assertThat(result).isEqualTo(new NotModified(ConditionalHeaders.NONE, Optional.empty()));
 		server.verify(getRequestedFor(urlEqualTo("/releases.atom")).withHeader("If-Modified-Since", absent()));
+	}
+
+	@Test
+	void reportsFinalAddressWhenEveryRedirectIsPermanent() {
+		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(301).withHeader("Location", "/middle.rss")));
+		server.stubFor(get("/middle.rss").willReturn(aResponse().withStatus(308).withHeader("Location", "/new.rss")));
+		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(200).withBody("<rss/>")));
+
+		FetchResult result = fetcher.fetch(url("/old.rss"), ConditionalHeaders.NONE);
+
+		assertThat(result).isInstanceOfSatisfying(Fetched.class,
+				fetched -> assertThat(fetched.movedPermanentlyTo()).contains(url("/new.rss")));
+	}
+
+	@Test
+	void temporaryRedirectAnywhereInTheChainIsNotAMove() {
+		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(301).withHeader("Location", "/middle.rss")));
+		server.stubFor(get("/middle.rss").willReturn(aResponse().withStatus(302).withHeader("Location", "/new.rss")));
+		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(200).withBody("<rss/>")));
+
+		FetchResult result = fetcher.fetch(url("/old.rss"), ConditionalHeaders.NONE);
+
+		assertThat(result).isInstanceOfSatisfying(Fetched.class,
+				fetched -> assertThat(fetched.movedPermanentlyTo()).isEmpty());
+	}
+
+	@Test
+	void directResponseIsNotAMove() {
+		server.stubFor(get("/feed.rss").willReturn(aResponse().withStatus(200).withBody("<rss/>")));
+
+		FetchResult result = fetcher.fetch(url("/feed.rss"), ConditionalHeaders.NONE);
+
+		assertThat(result).isInstanceOfSatisfying(Fetched.class,
+				fetched -> assertThat(fetched.movedPermanentlyTo()).isEmpty());
+	}
+
+	@Test
+	void notModifiedAfterPermanentRedirectStillReportsTheMove() {
+		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(301).withHeader("Location", "/new.rss")));
+		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(304)));
+
+		FetchResult result = fetcher.fetch(url("/old.rss"), new ConditionalHeaders("\"v1\"", null));
+
+		assertThat(result).isEqualTo(new NotModified(ConditionalHeaders.NONE, Optional.of(url("/new.rss"))));
 	}
 
 	@Test
@@ -93,7 +138,7 @@ class FeedFetcherTests {
 
 		FetchResult result = fetcher.fetch(url("/feed.xml"), new ConditionalHeaders("\"v1\"", null));
 
-		assertThat(result).isEqualTo(new NotModified(new ConditionalHeaders("\"v2\"", null)));
+		assertThat(result).isEqualTo(new NotModified(new ConditionalHeaders("\"v2\"", null), Optional.empty()));
 	}
 
 	@Test

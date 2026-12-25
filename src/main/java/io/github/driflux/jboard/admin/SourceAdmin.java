@@ -56,6 +56,17 @@ class SourceAdmin {
 		}));
 	}
 
+	Map<String, String> acceptMove(long id, String suggestedFeedUrl) {
+		SourceForm moved = transactions.execute(status -> {
+			Source source = find(id);
+			if (!suggestedFeedUrl.equals(source.getMovedToUrl())) {
+				throw new IllegalStateException("source " + id + " has no move suggestion for the submitted url");
+			}
+			return new SourceForm(source.getName(), source.getSiteUrl(), suggestedFeedUrl, source.getCategory().getName());
+		});
+		return update(id, moved);
+	}
+
 	SourceForm form(long id) {
 		return transactions.execute(status -> {
 			Source source = find(id);
