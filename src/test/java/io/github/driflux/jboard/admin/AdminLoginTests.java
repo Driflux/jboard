@@ -61,6 +61,18 @@ class AdminLoginTests {
 	}
 
 	@Test
+	void loginIssuesNewSessionId() throws Exception {
+		AdminSession admin = new AdminSession(port);
+		admin.page("/admin/login");
+		String before = admin.sessionId();
+
+		admin.loggedIn();
+
+		assertThat(before).isNotNull();
+		assertThat(admin.sessionId()).isNotNull().isNotEqualTo(before);
+	}
+
+	@Test
 	void wrongPasswordShowsErrorAndGrantsNothing() throws Exception {
 		AdminSession visitor = new AdminSession(port);
 

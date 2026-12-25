@@ -28,10 +28,10 @@ related:
 |---|---|
 | PR 4개를 공개 화면 스택 위에 쌓음: 로그인 → 출처 관리 → 태그 규칙 → RSS 자동 탐색(완료 기준 통합 테스트) | 공통 레이아웃·Thymeleaf·보안 설정 충돌을 피함. 아래 PR이 위 PR의 기반 |
 | `/admin`, `/admin/**`는 `ROLE_ADMIN`, 로그인 화면 `/admin/login`과 나머지 공개 경로는 모두 허용 | 공개 읽기는 로그인 없이(MVP). 관리 경로만 막음 |
-| 계정은 환경변수 `JBOARD_ADMIN_USERNAME`, `JBOARD_ADMIN_PASSWORD_HASH`(BCrypt 해시)로 받아 `InMemoryUserDetailsManager` 하나로 둠. 둘 중 하나가 없거나 해시가 BCrypt 형식(`$2a`/`$2b`/`$2y`)이 아니면 앱이 시작하지 않음 | 평문 비밀번호가 환경변수·프로세스 정보에 남지 않음. 설정 누락을 배포 때 바로 알아챔(조용히 로그인이 안 되는 상태를 만들지 않음) |
+| 계정은 환경변수 `JBOARD_ADMIN_USERNAME`, `JBOARD_ADMIN_PASSWORD_HASH`(BCrypt 해시)로 받아 `InMemoryUserDetailsManager` 하나로 둠. 둘 중 하나가 없거나 해시가 BCrypt 형식(`$2a`/`$2b`/`$2y`, 비용 04~31)이 아니면 앱이 시작하지 않음 | 평문 비밀번호가 환경변수·프로세스 정보에 남지 않음. 설정 누락을 배포 때 바로 알아챔(조용히 로그인이 안 되는 상태를 만들지 않음) |
 | CSRF 보호는 기본값 그대로. 로그아웃은 POST `/admin/logout` | 관리 작업은 모두 POST 폼. 공개 검색 폼은 GET이라 토큰이 붙지 않음(테스트로 확인) |
 | 테스트 계정은 `src/test/resources/config/application.properties`(테스트 전용 비밀번호의 해시) | 운영 설정 파일을 건드리지 않고 모든 통합 테스트가 같은 계정을 씀 |
-| `compose.yaml`의 앱 환경변수에 두 값을 넘기고 `.env.example`에 자리를 둠. 해시 만드는 방법은 README | 해시에 `$`가 있어 `.env`에서는 작은따옴표로 감싸야 함 |
+| `compose.yaml`의 앱 환경변수에 두 값을 넘기고 `.env.example`에 자리를 둠. 해시 만드는 방법은 README(`htpasswd` 대화형 입력) | 해시에 `$`가 있어 `.env`에서는 작은따옴표로 감싸야 함. 비밀번호를 명령행 인자로 넘기면 셸 기록에 남음 (Codex 리뷰 1회차 지적). 환경변수 이름에서 속성으로 바인딩되고 `$`가 그대로 남는 것은 `AdminPropertiesTests`가 확인 |
 
 ## Rejected alternatives
 

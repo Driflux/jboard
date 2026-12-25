@@ -12,6 +12,6 @@
 관리자는 한 명이고 계정은 환경변수로 받습니다. 둘 중 하나라도 없거나 해시가 BCrypt 형식이 아니면 앱이 시작하지 않습니다.
 
 - `JBOARD_ADMIN_USERNAME`: 아이디
-- `JBOARD_ADMIN_PASSWORD_HASH`: 비밀번호의 BCrypt 해시. `htpasswd -bnBC 12 "" '<비밀번호>' | tr -d ':\n'`로 만듭니다
+- `JBOARD_ADMIN_PASSWORD_HASH`: 비밀번호의 BCrypt 해시. `htpasswd -nBC 12 "" | tr -d ':\n'`을 실행하고 비밀번호를 입력해 만듭니다(비밀번호를 명령행 인자로 넘기면 셸 기록에 남습니다)
 
 해시에는 `$`가 들어 있어 `.env`에서는 작은따옴표로 감쌉니다.
