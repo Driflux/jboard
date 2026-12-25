@@ -62,6 +62,18 @@ class TagRuleAdminTests {
 	}
 
 	@Test
+	void tagNameDifferingOnlyInCaseReusesExistingTag() throws Exception {
+		addRule("Kafka", "Kafka");
+
+		addRule("consumer lag", "kafka");
+
+		Document page = admin.page("/admin/tag-rules");
+		assertThat(page.select("[role=status]").text()).isEqualTo("‘consumer lag’ 키워드 규칙을 추가했습니다. 다음 수집부터 적용됩니다.");
+		assertThat(page.select("tr[data-rule-id] td:eq(1)").eachText()).containsExactly("Kafka", "Kafka");
+		assertThat(jdbc.sql("SELECT name FROM tag").query(String.class).list()).containsExactly("Kafka");
+	}
+
+	@Test
 	void sameKeywordIgnoringCaseForSameTagIsRejected() throws Exception {
 		addRule("Kafka", "kafka");
 
@@ -106,6 +118,23 @@ class TagRuleAdminTests {
 
 		assertThat(anonymous.get("/admin/tag-rules").statusCode()).isEqualTo(302);
 		assertThat(anonymous.post("/admin/tag-rules", Map.of("keyword", "x", "tag", "y")).statusCode()).isEqualTo(403);
+	}
+
+	@Test
+	void anonymousVisitorWithValidCsrfTokenIsSentToLogin() throws Exception {
+		addRule("kafka", "kafka");
+		long ruleId = jdbc.sql("SELECT id FROM tag_rule").query(Long.class).single();
+		AdminSession anonymous = new AdminSession(port);
+		String csrf = anonymous.page("/admin/login").select("input[name=_csrf]").val();
+
+		HttpResponse<String> add = anonymous.post("/admin/tag-rules", Map.of("_csrf", csrf, "keyword", "x", "tag", "y"));
+		HttpResponse<String> delete = anonymous.post("/admin/tag-rules/" + ruleId + "/delete", Map.of("_csrf", csrf));
+
+		for (HttpResponse<String> response : List.of(add, delete)) {
+			assertThat(response.statusCode()).isEqualTo(302);
+			assertThat(response.headers().firstValue("Location")).hasValueSatisfying(location -> assertThat(location).endsWith("/admin/login"));
+		}
+		assertThat(jdbc.sql("SELECT keyword FROM tag_rule").query(String.class).list()).containsExactly("kafka");
 	}
 
 	HttpResponse<String> addRule(String keyword, String tag) throws Exception {

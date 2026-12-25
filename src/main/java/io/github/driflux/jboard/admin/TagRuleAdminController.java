@@ -30,7 +30,7 @@ class TagRuleAdminController {
 		if (!errors.isEmpty()) {
 			return page(model, form, errors);
 		}
-		redirect.addFlashAttribute("message", "‘" + form.keyword() + "’ → ‘" + form.tag() + "’ 규칙을 추가했습니다. 다음 수집부터 적용됩니다.");
+		redirect.addFlashAttribute("message", "‘" + form.keyword() + "’ 키워드 규칙을 추가했습니다. 다음 수집부터 적용됩니다.");
 		return "redirect:/admin/tag-rules";
 	}
 
