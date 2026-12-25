@@ -12,7 +12,7 @@
 		<form class="search" role="search" th:action="@{/}" method="get">
 			<label for="q">글 검색</label>
 			<div class="search-row">
-				<input id="q" name="q" type="search" maxlength="100" autocomplete="off" th:value="${state.q.orElse('')}">
+				<input id="q" name="q" type="search" autocomplete="off" th:value="${state.q.orElse('')}">
 				<input th:if="${state.category.isPresent()}" type="hidden" name="category" th:value="${state.category.get()}">
 				<input th:if="${state.tag.isPresent()}" type="hidden" name="tag" th:value="${state.tag.get()}">
 				<button type="submit">검색</button>
