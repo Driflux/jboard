@@ -50,4 +50,4 @@ related:
 
 - `item`의 FULLTEXT 인덱스를 다시 만들 때도 같은 세션에서 `innodb_ft_enable_stopword=OFF`를 먼저 둔다. 아니면 `AI` 같은 검색이 결과를 잃는다.
 - 피드에서 온 값은 템플릿에서 `th:text`로만 출력한다(R-02).
-- V2가 실패하면 `item`은 바뀌지 않는다(원자적 DDL). Flyway 이력의 실패 행을 `flyway repair`로 지우고 원인을 고친 뒤 다시 시작한다.
+- 원자성은 `ALTER` 한 문장의 범위다. V2가 실패하면 먼저 `SHOW CREATE TABLE item`으로 `listed_at`과 두 인덱스가 있는지 보고 Flyway 이력과 대조한다. `ALTER` 자체가 실패해 셋 다 없으면 `flyway repair`로 실패 행을 지우고 원인을 고친 뒤 다시 시작한다. 셋 다 있으면(`ALTER` 뒤 세션 초기화나 이력 기록에서 실패) 다시 실행하지 말고 이력을 성공으로 맞춘다.

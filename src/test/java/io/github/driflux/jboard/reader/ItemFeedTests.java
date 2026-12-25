@@ -88,7 +88,8 @@ class ItemFeedTests {
 	@Test
 	void pagesThroughItemsSharingOneTimestampWithoutGapsOrRepeats() {
 		Instant sameMicrosecond = NOW.minus(1, ChronoUnit.DAYS).plusNanos(123_456_000);
-		List<Long> created = IntStream.range(0, ItemFeed.PAGE_SIZE + 6)
+		long older = item(source, "더 오래된 글", null, sameMicrosecond.minusSeconds(1));
+		List<Long> sameTime = IntStream.range(0, ItemFeed.PAGE_SIZE + 5)
 			.mapToObj(n -> item(source, "글 " + n, null, sameMicrosecond))
 			.toList();
 
@@ -100,7 +101,8 @@ class ItemFeedTests {
 		assertThat(first.items()).allSatisfy(card -> assertThat(card.listedAt()).isEqualTo(sameMicrosecond));
 		assertThat(second.items()).hasSize(6);
 		assertThat(second.next()).isEmpty();
-		assertThat(Stream.concat(ids(first).stream(), ids(second).stream())).containsExactlyElementsOf(created.reversed());
+		assertThat(Stream.concat(ids(first).stream(), ids(second).stream()))
+			.containsExactlyElementsOf(Stream.concat(sameTime.reversed().stream(), Stream.of(older)).toList());
 	}
 
 	@Test
