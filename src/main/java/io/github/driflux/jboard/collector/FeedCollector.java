@@ -55,7 +55,7 @@ public class FeedCollector {
 
 	public enum Run {
 
-		DONE, BUSY, SKIPPED
+		DONE, DISCARDED, BUSY, SKIPPED
 
 	}
 
@@ -78,15 +78,14 @@ public class FeedCollector {
 			if (source == null || !allowed.test(source)) {
 				return Run.SKIPPED;
 			}
-			collect(source);
-			return Run.DONE;
+			return collect(source) ? Run.DONE : Run.DISCARDED;
 		}
 		finally {
 			inFlight.remove(sourceId);
 		}
 	}
 
-	private void collect(Source source) {
+	private boolean collect(Source source) {
 		long sourceId = source.getId();
 		String fetchedFeedUrl = source.getFeedUrl();
 		URI feedUrl;
@@ -94,8 +93,7 @@ public class FeedCollector {
 			feedUrl = URI.create(source.getFeedUrl());
 		}
 		catch (IllegalArgumentException e) {
-			fail(sourceId, fetchedFeedUrl, "invalid feed url", Optional.empty());
-			return;
+			return fail(sourceId, fetchedFeedUrl, "invalid feed url", Optional.empty());
 		}
 		try {
 			FetchResult result = fetcher.fetch(feedUrl, new ConditionalHeaders(source.getEtag(), source.getLastModified()));
@@ -103,44 +101,49 @@ public class FeedCollector {
 				case Fetched fetched -> {
 					int saved = itemStore.saveNew(source, parser.parse(fetched.body(), feedUrl), clock.instant());
 					Instant now = clock.instant();
-					update(sourceId, fetchedFeedUrl, s -> s.recordFetched(now, fetched.validators().etag(), fetched.validators().lastModified(),
-							schedule.afterSuccess(now)));
+					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordFetched(now, fetched.validators().etag(),
+							fetched.validators().lastModified(), schedule.afterSuccess(now)));
 					log.info("collected source={} saved={}", sourceId, saved);
+					return recorded;
 				}
 				case NotModified notModified -> {
 					Instant now = clock.instant();
-					update(sourceId, fetchedFeedUrl, s -> s.recordNotModified(now, notModified.validators().etag(),
+					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordNotModified(now, notModified.validators().etag(),
 							notModified.validators().lastModified(), schedule.afterSuccess(now)));
 					log.info("collected source={} notModified", sourceId);
+					return recorded;
 				}
-				case Failed failed -> fail(sourceId, fetchedFeedUrl, failed.reason(), failed.retryAfter());
+				case Failed failed -> {
+					return fail(sourceId, fetchedFeedUrl, failed.reason(), failed.retryAfter());
+				}
 			}
 		}
 		catch (FeedParseException e) {
-			fail(sourceId, fetchedFeedUrl, "unparsable feed: " + e.getMessage(), Optional.empty());
+			return fail(sourceId, fetchedFeedUrl, "unparsable feed: " + e.getMessage(), Optional.empty());
 		}
 		catch (RuntimeException e) {
-			fail(sourceId, fetchedFeedUrl, "collect error: " + e.getClass().getSimpleName(), Optional.empty());
 			log.error("collect error source={}", sourceId, e);
+			return fail(sourceId, fetchedFeedUrl, "collect error: " + e.getClass().getSimpleName(), Optional.empty());
 		}
 	}
 
-	private void fail(long sourceId, String fetchedFeedUrl, String reason, Optional<Duration> retryAfter) {
-		update(sourceId, fetchedFeedUrl, s -> {
+	private boolean fail(long sourceId, String fetchedFeedUrl, String reason, Optional<Duration> retryAfter) {
+		return update(sourceId, fetchedFeedUrl, s -> {
 			Instant next = schedule.afterFailure(clock.instant(), s.getConsecutiveFailures() + 1, retryAfter);
 			s.recordFailure(reason, next);
 			log.warn("collect failed source={} failures={} next={} reason={}", sourceId, s.getConsecutiveFailures(), next, reason);
 		});
 	}
 
-	private void update(long sourceId, String fetchedFeedUrl, Consumer<Source> change) {
-		transactions.executeWithoutResult(status -> {
+	private boolean update(long sourceId, String fetchedFeedUrl, Consumer<Source> change) {
+		return transactions.execute(status -> {
 			Source current = entityManager.find(Source.class, sourceId, LockModeType.PESSIMISTIC_WRITE);
 			if (current == null || !current.getFeedUrl().equals(fetchedFeedUrl)) {
 				log.info("collect result dropped source={} because the source changed during collection", sourceId);
-				return;
+				return false;
 			}
 			change.accept(current);
+			return true;
 		});
 	}
 

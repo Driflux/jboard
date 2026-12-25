@@ -85,6 +85,7 @@ class SourceAdmin {
 			Source source = find(id);
 			return switch (run) {
 				case BUSY -> new CollectOutcome.InProgress();
+				case DISCARDED -> new CollectOutcome.Discarded();
 				case SKIPPED -> {
 					requireCollectable(source);
 					yield new CollectOutcome.Waiting(source.getNextFetchAt());
@@ -114,6 +115,9 @@ class SourceAdmin {
 		}
 
 		record InProgress() implements CollectOutcome {
+		}
+
+		record Discarded() implements CollectOutcome {
 		}
 
 	}

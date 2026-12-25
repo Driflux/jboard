@@ -172,9 +172,11 @@ class SourceAdminTests {
 
 		HttpResponse<String> edited = admin.submit("/admin/sources/" + sourceId() + "/edit", "form.source-form",
 				Map.of("name", "AWS 아키텍처", "siteUrl", server.baseUrl(), "feedUrl", server.baseUrl() + "/new.rss", "category", "cloud"));
+		admin.page("/admin/sources");
 		collecting.get(10, TimeUnit.SECONDS);
 
 		assertThat(edited.statusCode()).isEqualTo(302);
+		assertThat(admin.page("/admin/sources").select("[role=status]").text()).isEqualTo("수집하는 동안 피드 주소가 바뀌어 결과를 반영하지 않았습니다.");
 
 		Map<String, Object> row = jdbc.sql("SELECT feed_url, etag, last_success_at FROM source").query().singleRow();
 		assertThat(row.get("feed_url")).isEqualTo(server.baseUrl() + "/new.rss");
@@ -232,6 +234,24 @@ class SourceAdminTests {
 
 		assertThat(anonymous.get("/admin/sources").statusCode()).isEqualTo(302);
 		assertThat(anonymous.post("/admin/sources", Map.of("name", "x")).statusCode()).isEqualTo(403);
+	}
+
+	@Test
+	void lateFailureFromOldFeedUrlIsNotRecordedAgainstNewUrl() throws Exception {
+		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(404).withFixedDelay(2000)));
+		register("AWS 아키텍처", "/old.rss", "cloud");
+		CompletableFuture<HttpResponse<String>> collecting = collectInBackground();
+		awaitFirstRequest(collecting);
+
+		admin.submit("/admin/sources/" + sourceId() + "/edit", "form.source-form",
+				Map.of("name", "AWS 아키텍처", "siteUrl", server.baseUrl(), "feedUrl", server.baseUrl() + "/new.rss", "category", "cloud"));
+		admin.page("/admin/sources");
+		collecting.get(10, TimeUnit.SECONDS);
+
+		assertThat(admin.page("/admin/sources").select("[role=status]").text()).isEqualTo("수집하는 동안 피드 주소가 바뀌어 결과를 반영하지 않았습니다.");
+		Map<String, Object> row = jdbc.sql("SELECT consecutive_failures, last_error FROM source").query().singleRow();
+		assertThat(row.get("consecutive_failures")).isEqualTo(0);
+		assertThat(row.get("last_error")).isNull();
 	}
 
 	@Test
