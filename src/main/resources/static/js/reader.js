@@ -1,6 +1,7 @@
 (() => {
 	const wide = window.matchMedia("(min-width: 64rem)");
 	const status = document.getElementById("reader-status");
+	let latestPreview = 0;
 
 	const fetchPage = async (url) => {
 		const response = await fetch(url, { headers: { Accept: "text/html" } });
@@ -42,6 +43,9 @@
 	};
 
 	const loadMore = async (link) => {
+		if (link.getAttribute("aria-busy") === "true") {
+			return;
+		}
 		link.setAttribute("aria-busy", "true");
 		try {
 			const fetched = await fetchPage(link.href);
@@ -55,8 +59,12 @@
 	};
 
 	const showPreview = async (link) => {
+		const request = ++latestPreview;
 		try {
 			const fetched = await fetchPage(link.href);
+			if (request !== latestPreview) {
+				return;
+			}
 			const preview = document.getElementById("preview");
 			preview.replaceChildren(...fetched.getElementById("preview").childNodes);
 			document.querySelectorAll(".to-preview[aria-current]").forEach((current) => current.removeAttribute("aria-current"));
@@ -64,7 +72,9 @@
 			window.history.replaceState(null, "", link.href);
 			preview.focus();
 		} catch {
-			window.location.assign(link.href);
+			if (request === latestPreview) {
+				window.location.assign(link.href);
+			}
 		}
 	};
 

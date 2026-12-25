@@ -121,6 +121,8 @@ a {
 
 .item-title a[aria-current] {
 	color: var(--text);
+	font-weight: 800;
+	text-decoration-thickness: 3px;
 }
 
 .sidebar a[aria-current] {
