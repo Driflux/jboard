@@ -39,6 +39,7 @@
 			<form th:if="${row.lifecycle.canResume()}" th:action="@{/admin/sources/{id}/resume(id=${row.id})}" method="post">
 				<button type="submit" th:attr="aria-label=${row.name} + ' 재개'">재개</button>
 			</form>
+			<a th:href="@{/admin/sources/{id}/health-thresholds(id=${row.id})}" th:attr="aria-label=${row.name} + ' 상태 기준값'">기준값</a>
 			<form th:if="${row.lifecycle.canArchive()}" th:action="@{/admin/sources/{id}/archive(id=${row.id})}" method="post">
 				<button type="submit" th:attr="aria-label=${row.name} + ' 보관'">보관</button>
 			</form>
