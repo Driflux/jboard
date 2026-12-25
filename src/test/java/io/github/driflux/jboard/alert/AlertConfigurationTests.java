@@ -22,6 +22,10 @@ class AlertConfigurationTests {
 	void webhookMustBeAnHttpUrlWithAHost() {
 		assertThatThrownBy(() -> AlertConfiguration.webhookUri("file:///etc/secret-token")).isInstanceOf(IllegalStateException.class)
 			.hasNoCause();
+		assertThatThrownBy(() -> AlertConfiguration.webhookUri("discord.com/api/webhooks/1/secret-token"))
+			.isInstanceOf(IllegalStateException.class)
+			.hasNoCause()
+			.satisfies(e -> assertThat(e.getMessage()).doesNotContain("secret-token"));
 		assertThat(AlertConfiguration.webhookUri("https://discord.com/api/webhooks/1/token")).hasHost("discord.com");
 	}
 

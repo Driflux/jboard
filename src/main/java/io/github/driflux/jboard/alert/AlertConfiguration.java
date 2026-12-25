@@ -31,7 +31,8 @@ class AlertConfiguration {
 	}
 
 	static URI webhookUri(String webhook) {
-		return parse(webhook).filter(uri -> WEBHOOK_SCHEMES.contains(uri.getScheme()) && uri.getHost() != null)
+		return parse(webhook)
+			.filter(uri -> uri.getScheme() != null && WEBHOOK_SCHEMES.contains(uri.getScheme()) && uri.getHost() != null)
 			.orElseThrow(() -> new IllegalStateException("jboard.alert.discord-webhook-url is not a valid http(s) URL"));
 	}
 
