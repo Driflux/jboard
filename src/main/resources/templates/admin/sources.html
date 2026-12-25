@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('출처')}"></head>
+<body>
+<header th:replace="~{fragments :: adminHeader}"></header>
+<main class="admin">
+	<h1>출처</h1>
+	<p class="notice" role="status" th:if="${message != null}" th:text="${message}">메시지</p>
+	<p><a th:href="@{/admin/sources/new}">출처 등록</a></p>
+	<th:block th:if="${!current.isEmpty()}">
+		<table th:replace="~{admin/source-table :: table(${current}, '출처')}"></table>
+	</th:block>
+	<p class="notice" th:if="${current.isEmpty()}">등록한 출처가 없습니다.</p>
+	<th:block th:if="${!archived.isEmpty()}">
+		<table th:replace="~{admin/source-table :: table(${archived}, '보관한 출처')}"></table>
+	</th:block>
+</main>
+</body>
+</html>

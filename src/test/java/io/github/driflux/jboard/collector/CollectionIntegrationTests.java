@@ -30,14 +30,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
-@Import({ TestcontainersConfiguration.class, CollectionIntegrationTests.LoopbackAllowed.class })
+@Import({ TestcontainersConfiguration.class, LoopbackAllowedConfiguration.class })
 @SpringBootTest
 class CollectionIntegrationTests {
 
@@ -196,6 +193,20 @@ class CollectionIntegrationTests {
 	}
 
 	@Test
+	void pausedAndArchivedSourcesAreNotRequested() {
+		long paused = dueSource("/paused.rss");
+		long archived = dueSource("/archived.rss");
+		transactions.executeWithoutResult(status -> {
+			entityManager.find(Source.class, paused).pause();
+			entityManager.find(Source.class, archived).archive();
+		});
+
+		scheduler.collectDue();
+
+		server.verify(0, anyRequestedFor(anyUrl()));
+	}
+
+	@Test
 	void sourcesNotYetDueAreNotRequested() {
 		transactions.executeWithoutResult(status -> entityManager.persist(new Source(SourceType.RSS, "later", server.baseUrl(),
 				server.baseUrl() + "/later.rss", entityManager.merge(category), Instant.now().plus(10, ChronoUnit.MINUTES))));
@@ -230,17 +241,6 @@ class CollectionIntegrationTests {
 		try (InputStream in = CollectionIntegrationTests.class.getResourceAsStream("/feeds/" + name)) {
 			return in.readAllBytes();
 		}
-	}
-
-	@TestConfiguration(proxyBeanMethods = false)
-	static class LoopbackAllowed {
-
-		@Bean
-		@Primary
-		AddressPolicy loopbackAllowedAddressPolicy() {
-			return address -> address.isLoopbackAddress() || AddressPolicy.publicOnly().allows(address);
-		}
-
 	}
 
 }

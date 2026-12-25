@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${title})}"></head>
+<body>
+<header th:replace="~{fragments :: adminHeader}"></header>
+<main class="admin">
+	<h1 th:text="${title}">출처</h1>
+	<p class="error" role="alert" th:if="${!errors.isEmpty()}">입력을 확인해 주세요.</p>
+	<form class="stacked source-form" th:action="${action}" method="post">
+		<label for="name">이름</label>
+		<input id="name" name="name" type="text" required th:value="${form.name}"
+		       th:attr="aria-invalid=${errors.containsKey('name')} ? 'true' : null,aria-describedby=${errors.containsKey('name')} ? 'name-error' : null">
+		<p id="name-error" class="error" th:if="${errors.containsKey('name')}" th:text="${errors.name}">오류</p>
+		<label for="siteUrl">사이트 주소</label>
+		<input id="siteUrl" name="siteUrl" type="url" required th:value="${form.siteUrl}"
+		       th:attr="aria-invalid=${errors.containsKey('siteUrl')} ? 'true' : null,aria-describedby=${errors.containsKey('siteUrl')} ? 'siteUrl-error' : null">
+		<p id="siteUrl-error" class="error" th:if="${errors.containsKey('siteUrl')}" th:text="${errors.siteUrl}">오류</p>
+		<label for="feedUrl">피드 주소</label>
+		<input id="feedUrl" name="feedUrl" type="url" required th:value="${form.feedUrl}"
+		       th:attr="aria-invalid=${errors.containsKey('feedUrl')} ? 'true' : null,aria-describedby=${errors.containsKey('feedUrl')} ? 'feedUrl-error' : null">
+		<p id="feedUrl-error" class="error" th:if="${errors.containsKey('feedUrl')}" th:text="${errors.feedUrl}">오류</p>
+		<label for="category">카테고리</label>
+		<input id="category" name="category" type="text" list="category-options" required th:value="${form.category}"
+		       th:attr="aria-invalid=${errors.containsKey('category')} ? 'true' : null,aria-describedby=${errors.containsKey('category')} ? 'category-error' : null">
+		<datalist id="category-options">
+			<option th:each="name : ${categories}" th:value="${name}"></option>
+		</datalist>
+		<p id="category-error" class="error" th:if="${errors.containsKey('category')}" th:text="${errors.category}">오류</p>
+		<button type="submit">저장</button>
+	</form>
+	<p><a th:href="@{/admin/sources}">목록으로</a></p>
+</main>
+</body>
+</html>

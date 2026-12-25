@@ -1,0 +1,133 @@
+package io.github.driflux.jboard.admin;
+
+import io.github.driflux.jboard.source.SourceLifecycle;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+@Controller
+@RequestMapping("/admin/sources")
+class SourceAdminController {
+
+	static final Map<SourceLifecycle, String> LIFECYCLE_LABELS = Map.of(SourceLifecycle.ACTIVE, "수집 중",
+			SourceLifecycle.PAUSED, "일시정지", SourceLifecycle.ARCHIVED, "보관");
+
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+		.withZone(ZoneId.of("Asia/Seoul"));
+
+	private final SourceAdmin admin;
+
+	private final SourceRows rows;
+
+	SourceAdminController(SourceAdmin admin, SourceRows rows) {
+		this.admin = admin;
+		this.rows = rows;
+	}
+
+	@GetMapping
+	String list(Model model) {
+		List<SourceRow> all = rows.all();
+		model.addAttribute("current", all.stream().filter(row -> row.lifecycle() != SourceLifecycle.ARCHIVED).toList());
+		model.addAttribute("archived", all.stream().filter(row -> row.lifecycle() == SourceLifecycle.ARCHIVED).toList());
+		model.addAttribute("labels", LIFECYCLE_LABELS);
+		model.addAttribute("time", new TimeLabels());
+		return "admin/sources";
+	}
+
+	@GetMapping("/new")
+	String newForm(Model model) {
+		return form(model, SourceForm.empty(), Map.of(), "/admin/sources", "출처 등록");
+	}
+
+	@PostMapping
+	String create(SourceForm form, Model model, RedirectAttributes redirect) {
+		Map<String, String> errors = admin.register(form);
+		if (!errors.isEmpty()) {
+			return form(model, form, errors, "/admin/sources", "출처 등록");
+		}
+		redirect.addFlashAttribute("message", "‘" + form.name() + "’ 출처를 등록했습니다.");
+		return "redirect:/admin/sources";
+	}
+
+	@GetMapping("/{id}/edit")
+	String editForm(@PathVariable long id, Model model) {
+		return form(model, admin.form(id), Map.of(), "/admin/sources/" + id, "출처 수정");
+	}
+
+	@PostMapping("/{id}")
+	String update(@PathVariable long id, SourceForm form, Model model, RedirectAttributes redirect) {
+		Map<String, String> errors = admin.update(id, form);
+		if (!errors.isEmpty()) {
+			return form(model, form, errors, "/admin/sources/" + id, "출처 수정");
+		}
+		redirect.addFlashAttribute("message", "‘" + form.name() + "’ 출처를 수정했습니다.");
+		return "redirect:/admin/sources";
+	}
+
+	@PostMapping("/{id}/pause")
+	String pause(@PathVariable long id, RedirectAttributes redirect) {
+		admin.pause(id);
+		redirect.addFlashAttribute("message", "출처를 일시정지했습니다.");
+		return "redirect:/admin/sources";
+	}
+
+	@PostMapping("/{id}/resume")
+	String resume(@PathVariable long id, RedirectAttributes redirect) {
+		admin.resume(id);
+		redirect.addFlashAttribute("message", "출처 수집을 재개했습니다.");
+		return "redirect:/admin/sources";
+	}
+
+	@PostMapping("/{id}/archive")
+	String archive(@PathVariable long id, RedirectAttributes redirect) {
+		admin.archive(id);
+		redirect.addFlashAttribute("message", "출처를 보관했습니다. 수집한 글은 그대로 남습니다.");
+		return "redirect:/admin/sources";
+	}
+
+	@PostMapping("/{id}/collect")
+	String collect(@PathVariable long id, RedirectAttributes redirect) {
+		SourceAdmin.CollectOutcome outcome = admin.collectNow(id);
+		redirect.addFlashAttribute("message", outcome.error()
+			.map(error -> "수집하지 못했습니다: " + error)
+			.orElse("수집했습니다. 새 글 " + outcome.newItems() + "개."));
+		return "redirect:/admin/sources";
+	}
+
+	@ExceptionHandler(IllegalStateException.class)
+	@ResponseStatus(HttpStatus.CONFLICT)
+	String conflict(Model model) {
+		model.addAttribute("message", "지금 상태에서는 할 수 없는 작업입니다. 목록을 새로 고쳐 주세요.");
+		return "admin/conflict";
+	}
+
+	private String form(Model model, SourceForm form, Map<String, String> errors, String action, String title) {
+		model.addAttribute("form", form);
+		model.addAttribute("errors", errors);
+		model.addAttribute("action", action);
+		model.addAttribute("title", title);
+		model.addAttribute("categories", rows.categoryNames());
+		return "admin/source-form";
+	}
+
+	static class TimeLabels {
+
+		public String format(Instant instant) {
+			return instant == null ? "없음" : TIME.format(instant);
+		}
+
+	}
+
+}

@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('작업할 수 없음')}"></head>
+<body>
+<header th:replace="~{fragments :: adminHeader}"></header>
+<main class="admin">
+	<h1>작업할 수 없음</h1>
+	<p role="alert" th:text="${message}">메시지</p>
+	<p><a th:href="@{/admin/sources}">출처 목록</a></p>
+</main>
+</body>
+</html>
