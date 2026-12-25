@@ -6,3 +6,12 @@
 
 - 스택: Java 25, Spring Boot, Thymeleaf, MySQL 8.4, Docker Compose
 - 브랜치: `dev`(기본, 개발) → `main`(배포)
+
+## 관리자 계정
+
+관리자는 한 명이고 계정은 환경변수로 받습니다. 둘 중 하나라도 없거나 해시가 BCrypt 형식이 아니면 앱이 시작하지 않습니다.
+
+- `JBOARD_ADMIN_USERNAME`: 아이디
+- `JBOARD_ADMIN_PASSWORD_HASH`: 비밀번호의 BCrypt 해시. `htpasswd -bnBC 12 "" '<비밀번호>' | tr -d ':\n'`로 만듭니다
+
+해시에는 `$`가 들어 있어 `.env`에서는 작은따옴표로 감쌉니다.
