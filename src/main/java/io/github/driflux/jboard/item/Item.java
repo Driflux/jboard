@@ -68,6 +68,14 @@ public class Item {
 		tags.add(tag);
 	}
 
+	public String getGuidHash() {
+		return guidHash;
+	}
+
+	public String getLinkHash() {
+		return linkHash;
+	}
+
 	public String getLink() {
 		return link;
 	}

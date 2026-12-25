@@ -163,20 +163,11 @@ public class FeedFetcher {
 
 	private Optional<URI> redirectTarget(URI current, HttpResponse<byte[]> response) {
 		try {
-			return response.headers().firstValue("Location").map(location -> resolve(current, URI.create(location.strip())));
+			return response.headers().firstValue("Location").map(location -> RelativeUri.resolve(current, URI.create(location.strip())));
 		}
 		catch (IllegalArgumentException e) {
 			return Optional.empty();
 		}
-	}
-
-	private static URI resolve(URI base, URI reference) {
-		boolean queryOnly = reference.getScheme() == null && reference.getRawAuthority() == null
-				&& reference.getRawPath().isEmpty() && reference.getRawQuery() != null;
-		if (queryOnly) {
-			return URI.create(base.getScheme() + "://" + base.getRawAuthority() + base.getRawPath() + "?" + reference.getRawQuery());
-		}
-		return base.resolve(reference);
 	}
 
 	private FetchResult outcome(HttpResponse<byte[]> response) {
