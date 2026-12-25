@@ -5,6 +5,14 @@
 <header th:replace="~{fragments :: adminHeader}"></header>
 <main class="admin">
 	<h1 th:text="${title}">출처</h1>
+	<form class="stacked discover-form" th:if="${action == '/admin/sources'}" th:action="@{/admin/sources/discover}" method="post">
+		<label for="discover-url">블로그 주소로 피드 찾기</label>
+		<input id="discover-url" name="url" type="url" required th:value="${discoveryUrl}"
+		       th:attr="aria-describedby=${discoveryError != null} ? 'discover-error' : null">
+		<p id="discover-error" class="error" role="alert" th:if="${discoveryError != null}" th:text="${discoveryError}">오류</p>
+		<p class="notice" role="status" th:if="${discovered != null}" th:text="${discovered}">찾음</p>
+		<button type="submit">피드 찾기</button>
+	</form>
 	<p class="error" role="alert" th:if="${!errors.isEmpty()}">입력을 확인해 주세요.</p>
 	<form class="stacked source-form" th:action="${action}" method="post">
 		<label for="name">이름</label>
@@ -16,8 +24,11 @@
 		       th:attr="aria-invalid=${errors.containsKey('siteUrl')} ? 'true' : null,aria-describedby=${errors.containsKey('siteUrl')} ? 'siteUrl-error' : null">
 		<p id="siteUrl-error" class="error" th:if="${errors.containsKey('siteUrl')}" th:text="${errors.siteUrl}">오류</p>
 		<label for="feedUrl">피드 주소</label>
-		<input id="feedUrl" name="feedUrl" type="url" required th:value="${form.feedUrl}"
+		<input id="feedUrl" name="feedUrl" type="url" required th:value="${form.feedUrl}" list="feed-candidates"
 		       th:attr="aria-invalid=${errors.containsKey('feedUrl')} ? 'true' : null,aria-describedby=${errors.containsKey('feedUrl')} ? 'feedUrl-error' : null">
+		<datalist id="feed-candidates">
+			<option th:each="candidate : ${candidates}" th:value="${candidate}"></option>
+		</datalist>
 		<p id="feedUrl-error" class="error" th:if="${errors.containsKey('feedUrl')}" th:text="${errors.feedUrl}">오류</p>
 		<label for="category">카테고리</label>
 		<input id="category" name="category" type="text" list="category-options" required th:value="${form.category}"

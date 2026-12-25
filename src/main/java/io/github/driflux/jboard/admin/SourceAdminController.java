@@ -1,5 +1,8 @@
 package io.github.driflux.jboard.admin;
 
+import io.github.driflux.jboard.collector.FeedDiscovery;
+import io.github.driflux.jboard.collector.FeedDiscovery.Result.Found;
+import io.github.driflux.jboard.collector.FeedDiscovery.Result.NotFound;
 import io.github.driflux.jboard.source.SourceLifecycle;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -14,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -31,9 +35,12 @@ class SourceAdminController {
 
 	private final SourceRows rows;
 
-	SourceAdminController(SourceAdmin admin, SourceRows rows) {
+	private final FeedDiscovery discovery;
+
+	SourceAdminController(SourceAdmin admin, SourceRows rows, FeedDiscovery discovery) {
 		this.admin = admin;
 		this.rows = rows;
+		this.discovery = discovery;
 	}
 
 	@GetMapping
@@ -49,6 +56,22 @@ class SourceAdminController {
 	@GetMapping("/new")
 	String newForm(Model model) {
 		return form(model, SourceForm.empty(), Map.of(), "/admin/sources", "출처 등록");
+	}
+
+	@PostMapping("/discover")
+	String discover(@RequestParam String url, Model model) {
+		model.addAttribute("discoveryUrl", url);
+		return switch (discovery.discover(url)) {
+			case Found found -> {
+				model.addAttribute("candidates", found.feedUrls());
+				model.addAttribute("discovered", "피드 " + found.feedUrls().size() + "개를 찾았습니다. 피드 주소를 확인하고 이름과 카테고리를 입력하세요.");
+				yield form(model, new SourceForm("", url, found.feedUrls().getFirst(), ""), Map.of(), "/admin/sources", "출처 등록");
+			}
+			case NotFound notFound -> {
+				model.addAttribute("discoveryError", notFound.reason());
+				yield form(model, new SourceForm("", url, "", ""), Map.of(), "/admin/sources", "출처 등록");
+			}
+		};
 	}
 
 	@PostMapping

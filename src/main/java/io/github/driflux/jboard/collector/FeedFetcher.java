@@ -173,7 +173,7 @@ public class FeedFetcher {
 	private FetchResult outcome(HttpResponse<byte[]> response) {
 		int status = response.statusCode();
 		return switch (status) {
-			case 200 -> new Fetched(response.body(), validators(response));
+			case 200 -> new Fetched(response.body(), validators(response), response.uri());
 			case 304 -> new NotModified(validators(response));
 			case 429, 503 -> new Failed("HTTP " + status, response.headers().firstValue("Retry-After").flatMap(this::retryAfter));
 			default -> Failed.of("HTTP " + status);

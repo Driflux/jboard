@@ -139,6 +139,15 @@ class FeedFetcherTests {
 	}
 
 	@Test
+	void reportsUriOfTheFinalResponse() {
+		server.stubFor(get("/blog").willReturn(aResponse().withStatus(301).withHeader("Location", "/blog/")));
+		server.stubFor(get("/blog/").willReturn(aResponse().withStatus(200).withBody("<html/>")));
+
+		assertThat(fetcher.fetch(url("/blog"), ConditionalHeaders.NONE))
+			.isInstanceOfSatisfying(Fetched.class, fetched -> assertThat(fetched.uri()).isEqualTo(url("/blog/")));
+	}
+
+	@Test
 	void followsUpToFiveRedirects() {
 		for (int i = 0; i < 5; i++) {
 			server.stubFor(get("/r" + i).willReturn(aResponse().withStatus(i % 2 == 0 ? 301 : 302).withHeader("Location", "/r" + (i + 1))));
