@@ -52,7 +52,7 @@
       "options": {
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "last"
           ],
           "fields": "",
           "values": false
@@ -69,7 +69,9 @@
             "uid": "prometheus"
           },
           "expr": "max(up{job=\"jboard\"})",
-          "legendFormat": "응답"
+          "legendFormat": "응답",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -244,7 +246,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"jboard\",status=~\"5..\"}[5m])) / sum(rate(http_server_requests_seconds_count{job=\"jboard\"}[5m]))",
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"jboard\",status=~\"5..\"}[5m])) or vector(0)) / (sum(rate(http_server_requests_seconds_count{job=\"jboard\"}[5m])) > 0)",
           "legendFormat": "5xx"
         }
       ]
@@ -499,7 +501,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"jboard\",status=~\"5..\"}[5m])) / sum(rate(http_server_requests_seconds_count{job=\"jboard\"}[5m]))",
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"jboard\",status=~\"5..\"}[5m])) or vector(0)) / (sum(rate(http_server_requests_seconds_count{job=\"jboard\"}[5m])) > 0)",
           "legendFormat": "5xx"
         },
         {
@@ -508,7 +510,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"jboard\",status=~\"4..\"}[5m])) / sum(rate(http_server_requests_seconds_count{job=\"jboard\"}[5m]))",
+          "expr": "(sum(rate(http_server_requests_seconds_count{job=\"jboard\",status=~\"4..\"}[5m])) or vector(0)) / (sum(rate(http_server_requests_seconds_count{job=\"jboard\"}[5m])) > 0)",
           "legendFormat": "4xx"
         }
       ]
