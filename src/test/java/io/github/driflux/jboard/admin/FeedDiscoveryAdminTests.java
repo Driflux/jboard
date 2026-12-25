@@ -83,6 +83,24 @@ class FeedDiscoveryAdminTests {
 	}
 
 	@Test
+	void wholeDiscoverySendsAtMostFiveRequestsCountingRedirects() throws Exception {
+		server.stubFor(get("/blog").willReturn(aResponse().withStatus(301).withHeader("Location", "/blog/")));
+		server.stubFor(get("/blog/").willReturn(aResponse().withStatus(200).withBody("""
+				<link rel="alternate" type="application/rss+xml" href="/a">
+				<link rel="alternate" type="application/rss+xml" href="/b">
+				<link rel="alternate" type="application/rss+xml" href="/c">""")));
+		for (String candidate : new String[] { "a", "b", "c" }) {
+			server.stubFor(get("/" + candidate).willReturn(aResponse().withStatus(301).withHeader("Location", "/" + candidate + ".rss")));
+			server.stubFor(get("/" + candidate + ".rss").willReturn(aResponse().withStatus(200).withBody(fixture("aws-architecture-blog.rss"))));
+		}
+
+		Document found = Jsoup.parse(discover(server.baseUrl() + "/blog").body());
+
+		assertThat(found.select("#feed-candidates option").eachAttr("value")).containsExactly(server.baseUrl() + "/a");
+		assertThat(server.getAllServeEvents()).hasSize(5);
+	}
+
+	@Test
 	void feedUrlEnteredDirectlyIsItsOwnCandidate() throws Exception {
 		server.stubFor(get("/feed.rss").willReturn(aResponse().withStatus(200).withBody(fixture("aws-architecture-blog.rss"))));
 

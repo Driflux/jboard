@@ -1,8 +1,10 @@
 package io.github.driflux.jboard.collector;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.net.URI;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 class FeedLinksTests {
@@ -18,7 +20,7 @@ class FeedLinksTests {
 				<link rel=alternate type=application/rdf+xml href=https://feeds.example.net/index.rdf>
 				</head></html>""";
 
-		assertThat(FeedLinks.in(html, PAGE)).containsExactly(URI.create("https://blog.example.com/rss.xml"),
+		assertThat(FeedLinks.in(html, PAGE, 10)).containsExactly(URI.create("https://blog.example.com/rss.xml"),
 				URI.create("https://blog.example.com/tech/atom.xml"), URI.create("https://feeds.example.net/index.rdf"));
 	}
 
@@ -32,7 +34,7 @@ class FeedLinksTests {
 				<link rel="alternate" type="application/rss+xml" href="">
 				<link rel="alternate" type="application/rss+xml">""";
 
-		assertThat(FeedLinks.in(html, PAGE)).isEmpty();
+		assertThat(FeedLinks.in(html, PAGE, 10)).isEmpty();
 	}
 
 	@Test
@@ -41,14 +43,42 @@ class FeedLinksTests {
 				<link rel="alternate" type="application/rss+xml" href="/feed?a=1&amp;b=2">
 				<link rel="alternate" type="application/rss+xml" href="https://blog.example.com/feed?a=1&b=2">""";
 
-		assertThat(FeedLinks.in(html, PAGE)).containsExactly(URI.create("https://blog.example.com/feed?a=1&b=2"));
+		assertThat(FeedLinks.in(html, PAGE, 10)).containsExactly(URI.create("https://blog.example.com/feed?a=1&b=2"));
+	}
+
+	@Test
+	void ignoresLinksInsideCommentsAndKeepsQuotedClosingBrackets() {
+		String html = """
+				<!-- <link rel="alternate" type="application/rss+xml" href="/old-feed.xml"> -->
+				<link rel="alternate" title="Posts > All" type="application/rss+xml" href="/feed.xml">
+				<!-- unterminated comment <link rel="alternate" type="application/rss+xml" href="/never.xml">""";
+
+		assertThat(FeedLinks.in(html, PAGE, 10)).containsExactly(URI.create("https://blog.example.com/feed.xml"));
+	}
+
+	@Test
+	void stopsScanningOnceLimitIsReached() {
+		String html = """
+				<link rel="alternate" type="application/rss+xml" href="/1.xml">
+				<link rel="alternate" type="application/rss+xml" href="/2.xml">
+				<link rel="alternate" type="application/rss+xml" href="/3.xml">""";
+
+		assertThat(FeedLinks.in(html, PAGE, 2)).containsExactly(URI.create("https://blog.example.com/1.xml"),
+				URI.create("https://blog.example.com/2.xml"));
+	}
+
+	@Test
+	void scansHostileMarkupInLinearTime() {
+		String html = "<link " + "a".repeat(2_000_000) + " " + "<link b c d ".repeat(200_000) + "<link x='" + "y".repeat(1_000_000);
+
+		assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertThat(FeedLinks.in(html, PAGE, 3)).isEmpty());
 	}
 
 	@Test
 	void skipsMalformedHref() {
 		String html = "<link rel=\"alternate\" type=\"application/rss+xml\" href=\"http://exa mple.com/feed\">";
 
-		assertThat(FeedLinks.in(html, PAGE)).isEmpty();
+		assertThat(FeedLinks.in(html, PAGE, 10)).isEmpty();
 	}
 
 }

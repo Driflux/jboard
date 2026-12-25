@@ -13,6 +13,8 @@ public class FeedDiscovery {
 
 	static final int MAX_CANDIDATES = 3;
 
+	static final int MAX_REQUESTS = 5;
+
 	private final FeedFetcher fetcher;
 
 	private final FeedParser parser;
@@ -45,29 +47,29 @@ public class FeedDiscovery {
 		catch (IllegalArgumentException e) {
 			return new Result.NotFound("주소 형식이 올바르지 않습니다.");
 		}
-		return switch (fetcher.fetch(page, ConditionalHeaders.NONE)) {
+		RequestBudget budget = RequestBudget.of(MAX_REQUESTS);
+		return switch (fetcher.fetch(page, ConditionalHeaders.NONE, budget)) {
 			case Failed failed -> new Result.NotFound("페이지를 가져오지 못했습니다: " + failed.reason());
 			case NotModified notModified -> new Result.NotFound("페이지를 가져오지 못했습니다: 304");
-			case Fetched fetched -> fromPage(page, fetched);
+			case Fetched fetched -> fromPage(page, fetched, budget);
 		};
 	}
 
-	private Result fromPage(URI page, Fetched fetched) {
+	private Result fromPage(URI page, Fetched fetched, RequestBudget budget) {
 		if (isFeed(fetched.body(), fetched.uri())) {
 			return new Result.Found(List.of(page.toString()));
 		}
-		List<String> feeds = FeedLinks.in(new String(fetched.body(), StandardCharsets.UTF_8), fetched.uri())
+		List<String> feeds = FeedLinks.in(new String(fetched.body(), StandardCharsets.UTF_8), fetched.uri(), MAX_CANDIDATES)
 			.stream()
-			.limit(MAX_CANDIDATES)
-			.filter(this::servesFeed)
+			.filter(candidate -> servesFeed(candidate, budget))
 			.map(URI::toString)
 			.toList();
 		return feeds.isEmpty() ? new Result.NotFound("페이지에서 RSS·Atom 피드 링크를 찾지 못했습니다. 피드 주소를 직접 입력하세요.")
 				: new Result.Found(feeds);
 	}
 
-	private boolean servesFeed(URI candidate) {
-		return fetcher.fetch(candidate, ConditionalHeaders.NONE) instanceof Fetched fetched
+	private boolean servesFeed(URI candidate, RequestBudget budget) {
+		return budget.remaining() > 0 && fetcher.fetch(candidate, ConditionalHeaders.NONE, budget) instanceof Fetched fetched
 				&& isFeed(fetched.body(), candidate);
 	}
 

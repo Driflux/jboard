@@ -9,45 +9,120 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 final class FeedLinks {
-
-	private static final Pattern LINK_TAG = Pattern.compile("<link\\b[^>]*>", Pattern.CASE_INSENSITIVE);
-
-	private static final Pattern ATTRIBUTE = Pattern
-		.compile("([a-zA-Z_:][-a-zA-Z0-9_:.]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))");
 
 	private static final Set<String> FEED_TYPES = Set.of("application/rss+xml", "application/atom+xml",
 			"application/rdf+xml");
 
 	private static final Set<String> WEB_SCHEMES = Set.of("http", "https");
 
-	private FeedLinks() {
+	private final String html;
+
+	private int position;
+
+	private FeedLinks(String html) {
+		this.html = html;
 	}
 
-	static List<URI> in(String html, URI page) {
+	static List<URI> in(String html, URI page, int limit) {
+		return new FeedLinks(html).scan(page, limit);
+	}
+
+	private List<URI> scan(URI page, int limit) {
 		Set<URI> feeds = new LinkedHashSet<>();
-		Matcher tags = LINK_TAG.matcher(html);
-		while (tags.find()) {
-			Map<String, String> attributes = attributes(tags.group());
-			if (isFeedLink(attributes)) {
-				resolve(page, attributes.get("href")).ifPresent(feeds::add);
+		while (feeds.size() < limit) {
+			int tagStart = html.indexOf('<', position);
+			if (tagStart < 0) {
+				break;
+			}
+			if (html.startsWith("<!--", tagStart)) {
+				int commentEnd = html.indexOf("-->", tagStart + 4);
+				position = commentEnd < 0 ? html.length() : commentEnd + 3;
+			}
+			else if (isLinkTag(tagStart)) {
+				position = tagStart + 5;
+				Map<String, String> attributes = attributes();
+				if (isFeedLink(attributes)) {
+					resolve(page, attributes.get("href")).ifPresent(feeds::add);
+				}
+			}
+			else {
+				position = tagStart + 1;
 			}
 		}
 		return List.copyOf(feeds);
 	}
 
-	private static Map<String, String> attributes(String tag) {
+	private boolean isLinkTag(int tagStart) {
+		int afterName = tagStart + 5;
+		return html.regionMatches(true, tagStart + 1, "link", 0, 4)
+				&& (afterName == html.length() || isSpace(html.charAt(afterName)) || html.charAt(afterName) == '/'
+						|| html.charAt(afterName) == '>');
+	}
+
+	private Map<String, String> attributes() {
 		Map<String, String> attributes = new HashMap<>();
-		Matcher matcher = ATTRIBUTE.matcher(tag);
-		while (matcher.find()) {
-			String value = matcher.group(2) != null ? matcher.group(2)
-					: matcher.group(3) != null ? matcher.group(3) : matcher.group(4);
-			attributes.putIfAbsent(matcher.group(1).toLowerCase(Locale.ROOT), value.replace("&amp;", "&").strip());
+		while (position < html.length()) {
+			skipSpacesAndSlashes();
+			if (position >= html.length() || html.charAt(position) == '>') {
+				position++;
+				break;
+			}
+			int nameStart = position;
+			while (position < html.length() && !isSpace(html.charAt(position)) && "=>/".indexOf(html.charAt(position)) < 0) {
+				position++;
+			}
+			if (position == nameStart) {
+				position++;
+				continue;
+			}
+			String name = html.substring(nameStart, position).toLowerCase(Locale.ROOT);
+			skipSpaces();
+			String value = "";
+			if (position < html.length() && html.charAt(position) == '=') {
+				position++;
+				skipSpaces();
+				value = value();
+			}
+			attributes.putIfAbsent(name, value.replace("&amp;", "&").strip());
 		}
 		return attributes;
+	}
+
+	private String value() {
+		if (position >= html.length()) {
+			return "";
+		}
+		char quote = html.charAt(position);
+		if (quote == '"' || quote == '\'') {
+			int end = html.indexOf(quote, position + 1);
+			int valueEnd = end < 0 ? html.length() : end;
+			String value = html.substring(position + 1, valueEnd);
+			position = Math.min(html.length(), valueEnd + 1);
+			return value;
+		}
+		int start = position;
+		while (position < html.length() && !isSpace(html.charAt(position)) && html.charAt(position) != '>') {
+			position++;
+		}
+		return html.substring(start, position);
+	}
+
+	private void skipSpaces() {
+		while (position < html.length() && isSpace(html.charAt(position))) {
+			position++;
+		}
+	}
+
+	private void skipSpacesAndSlashes() {
+		while (position < html.length() && (isSpace(html.charAt(position)) || html.charAt(position) == '/')) {
+			position++;
+		}
+	}
+
+	private static boolean isSpace(char c) {
+		return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
 	}
 
 	private static boolean isFeedLink(Map<String, String> attributes) {

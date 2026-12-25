@@ -158,6 +158,21 @@ class FeedFetcherTests {
 	}
 
 	@Test
+	void sharedBudgetCountsEveryRequestIncludingRedirects() {
+		for (int i = 0; i < 3; i++) {
+			server.stubFor(get("/b" + i).willReturn(aResponse().withStatus(302).withHeader("Location", "/b" + (i + 1))));
+		}
+		RequestBudget budget = RequestBudget.of(2);
+
+		FetchResult result = fetcher.fetch(url("/b0"), ConditionalHeaders.NONE, budget);
+
+		assertThat(result).isInstanceOfSatisfying(Failed.class, failed -> assertThat(failed.reason()).startsWith("request budget exhausted"));
+		assertThat(server.getAllServeEvents()).hasSize(2);
+		assertThat(fetcher.fetch(url("/b0"), ConditionalHeaders.NONE, budget)).isInstanceOf(Failed.class);
+		assertThat(server.getAllServeEvents()).hasSize(2);
+	}
+
+	@Test
 	void stopsAfterFiveRedirects() {
 		for (int i = 0; i < 6; i++) {
 			server.stubFor(get("/r" + i).willReturn(aResponse().withStatus(307).withHeader("Location", "/r" + (i + 1))));

@@ -60,6 +60,10 @@ public class FeedFetcher {
 	}
 
 	public FetchResult fetch(URI feedUrl, ConditionalHeaders validators) {
+		return fetch(feedUrl, validators, RequestBudget.of(limits.maxRedirects() + 1));
+	}
+
+	FetchResult fetch(URI feedUrl, ConditionalHeaders validators, RequestBudget budget) {
 		long deadline = System.nanoTime() + limits.totalTimeout().toNanos();
 		URI target = feedUrl;
 		for (int redirects = 0;; redirects++) {
@@ -68,6 +72,9 @@ public class FeedFetcher {
 				Optional<String> rejection = rejection(target, deadline);
 				if (rejection.isPresent()) {
 					return Failed.of(rejection.get());
+				}
+				if (!budget.take()) {
+					return Failed.of("request budget exhausted: " + target.getHost());
 				}
 				response = send(request(target, validators), deadline);
 			}
