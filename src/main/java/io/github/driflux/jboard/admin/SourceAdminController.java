@@ -104,6 +104,7 @@ class SourceAdminController {
 			case SourceAdmin.CollectOutcome.Failed failed -> "수집하지 못했습니다: " + failed.error();
 			case SourceAdmin.CollectOutcome.Waiting waiting -> "실패 뒤 재시도 대기 중이라 수집하지 않았습니다. "
 					+ TIME.format(waiting.until()) + " 이후에 다시 수집합니다.";
+			case SourceAdmin.CollectOutcome.InProgress inProgress -> "이미 이 출처를 수집하고 있습니다. 잠시 뒤 목록을 새로 고쳐 주세요.";
 		});
 		return "redirect:/admin/sources";
 	}

@@ -12,7 +12,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -37,6 +40,8 @@ public class FeedCollector {
 
 	private final TransactionTemplate transactions;
 
+	private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
+
 	FeedCollector(FeedFetcher fetcher, FeedParser parser, ItemStore itemStore, CollectorProperties properties, Clock clock,
 			EntityManager entityManager, TransactionTemplate transactions) {
 		this.fetcher = fetcher;
@@ -48,17 +53,36 @@ public class FeedCollector {
 		this.transactions = transactions;
 	}
 
-	public void collectIfDue(long sourceId) {
-		Source source = entityManager.find(Source.class, sourceId);
-		if (source != null && source.getLifecycle() == SourceLifecycle.ACTIVE && !source.getNextFetchAt().isAfter(clock.instant())) {
-			collect(source);
-		}
+	public enum Run {
+
+		DONE, BUSY, SKIPPED
+
 	}
 
-	public void collect(long sourceId) {
-		Source source = entityManager.find(Source.class, sourceId);
-		if (source != null) {
+	public Run collectIfDue(long sourceId) {
+		return run(sourceId,
+				source -> source.getLifecycle() == SourceLifecycle.ACTIVE && !source.getNextFetchAt().isAfter(clock.instant()));
+	}
+
+	public Run collectUnlessWaiting(long sourceId) {
+		return run(sourceId,
+				source -> source.getLifecycle().canCollect() && !source.isWaitingAfterFailure(clock.instant()));
+	}
+
+	private Run run(long sourceId, Predicate<Source> allowed) {
+		if (!inFlight.add(sourceId)) {
+			return Run.BUSY;
+		}
+		try {
+			Source source = entityManager.find(Source.class, sourceId);
+			if (source == null || !allowed.test(source)) {
+				return Run.SKIPPED;
+			}
 			collect(source);
+			return Run.DONE;
+		}
+		finally {
+			inFlight.remove(sourceId);
 		}
 	}
 

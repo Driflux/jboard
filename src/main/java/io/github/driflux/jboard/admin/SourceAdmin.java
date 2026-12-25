@@ -11,8 +11,6 @@ import java.time.Clock;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,7 +35,7 @@ class SourceAdmin {
 	}
 
 	Map<String, String> register(SourceForm form) {
-		return retryingOnceOnConflict(() -> transactions.execute(status -> {
+		return UniqueConflicts.retryingOnce(() -> transactions.execute(status -> {
 			Map<String, String> errors = errorsWithUniqueFeed(form, Optional.empty());
 			if (errors.isEmpty()) {
 				entityManager.persist(new Source(SourceType.RSS, form.name(), form.siteUrl(), form.feedUrl(),
@@ -48,7 +46,7 @@ class SourceAdmin {
 	}
 
 	Map<String, String> update(long id, SourceForm form) {
-		return retryingOnceOnConflict(() -> transactions.execute(status -> {
+		return UniqueConflicts.retryingOnce(() -> transactions.execute(status -> {
 			Source source = lock(id);
 			Map<String, String> errors = errorsWithUniqueFeed(form, Optional.of(id));
 			if (errors.isEmpty()) {
@@ -78,23 +76,30 @@ class SourceAdmin {
 	}
 
 	CollectOutcome collectNow(long id) {
-		Optional<Long> before = transactions.execute(status -> {
-			Source source = find(id);
-			if (!source.getLifecycle().canCollect()) {
-				throw new IllegalStateException(source.getLifecycle() + " cannot be collected");
-			}
-			return source.isWaitingAfterFailure(clock.instant()) ? Optional.empty() : Optional.of(itemCount(id));
+		long before = transactions.execute(status -> {
+			requireCollectable(find(id));
+			return itemCount(id);
 		});
-		if (before.isEmpty()) {
-			return new CollectOutcome.Waiting(transactions.execute(status -> find(id).getNextFetchAt()));
-		}
-		collector.collect(id);
+		FeedCollector.Run run = collector.collectUnlessWaiting(id);
 		return transactions.execute(status -> {
 			Source source = find(id);
-			return Optional.ofNullable(source.getLastError())
-				.<CollectOutcome>map(CollectOutcome.Failed::new)
-				.orElseGet(() -> new CollectOutcome.Collected(itemCount(id) - before.get()));
+			return switch (run) {
+				case BUSY -> new CollectOutcome.InProgress();
+				case SKIPPED -> {
+					requireCollectable(source);
+					yield new CollectOutcome.Waiting(source.getNextFetchAt());
+				}
+				case DONE -> Optional.ofNullable(source.getLastError())
+					.<CollectOutcome>map(CollectOutcome.Failed::new)
+					.orElseGet(() -> new CollectOutcome.Collected(itemCount(id) - before));
+			};
 		});
+	}
+
+	private static void requireCollectable(Source source) {
+		if (!source.getLifecycle().canCollect()) {
+			throw new IllegalStateException(source.getLifecycle() + " cannot be collected");
+		}
 	}
 
 	sealed interface CollectOutcome {
@@ -108,19 +113,13 @@ class SourceAdmin {
 		record Waiting(Instant until) implements CollectOutcome {
 		}
 
+		record InProgress() implements CollectOutcome {
+		}
+
 	}
 
 	private void change(long id, Consumer<Source> transition) {
 		transactions.executeWithoutResult(status -> transition.accept(lock(id)));
-	}
-
-	private static Map<String, String> retryingOnceOnConflict(Supplier<Map<String, String>> attempt) {
-		try {
-			return attempt.get();
-		}
-		catch (DataIntegrityViolationException e) {
-			return attempt.get();
-		}
 	}
 
 	private Source lock(long id) {

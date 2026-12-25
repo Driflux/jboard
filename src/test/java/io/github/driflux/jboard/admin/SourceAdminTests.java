@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.within;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import io.github.driflux.jboard.TestcontainersConfiguration;
 import io.github.driflux.jboard.collector.CollectorScheduler;
+import io.github.driflux.jboard.collector.FeedCollector;
 import io.github.driflux.jboard.collector.LoopbackAllowedConfiguration;
 import java.io.InputStream;
 import java.net.http.HttpResponse;
@@ -47,6 +48,9 @@ class SourceAdminTests {
 
 	@Autowired
 	CollectorScheduler scheduler;
+
+	@Autowired
+	FeedCollector collector;
 
 	AdminSession admin;
 
@@ -163,17 +167,8 @@ class SourceAdminTests {
 			.withFixedDelay(2000)
 			.withBody(fixture("aws-architecture-blog.rss"))));
 		register("AWS 아키텍처", "/old.rss", "cloud");
-		CompletableFuture<HttpResponse<String>> collecting = CompletableFuture.supplyAsync(() -> {
-			try {
-				return act("collect");
-			}
-			catch (Exception e) {
-				throw new IllegalStateException(e);
-			}
-		});
-		while (server.getAllServeEvents().isEmpty()) {
-			Thread.sleep(50);
-		}
+		CompletableFuture<HttpResponse<String>> collecting = collectInBackground();
+		awaitFirstRequest(collecting);
 
 		HttpResponse<String> edited = admin.submit("/admin/sources/" + sourceId() + "/edit", "form.source-form",
 				Map.of("name", "AWS 아키텍처", "siteUrl", server.baseUrl(), "feedUrl", server.baseUrl() + "/new.rss", "category", "cloud"));
@@ -237,6 +232,44 @@ class SourceAdminTests {
 
 		assertThat(anonymous.get("/admin/sources").statusCode()).isEqualTo(302);
 		assertThat(anonymous.post("/admin/sources", Map.of("name", "x")).statusCode()).isEqualTo(403);
+	}
+
+	@Test
+	void onlyOneCollectionPerSourceRunsAtATime() throws Exception {
+		server.stubFor(get("/feed.rss").willReturn(aResponse().withStatus(200)
+			.withFixedDelay(2000)
+			.withBody(fixture("aws-architecture-blog.rss"))));
+		register("AWS 아키텍처", "/feed.rss", "cloud");
+		CompletableFuture<HttpResponse<String>> collecting = collectInBackground();
+		awaitFirstRequest(collecting);
+
+		assertThat(collector.collectIfDue(sourceId())).isEqualTo(FeedCollector.Run.BUSY);
+		act("collect");
+		assertThat(admin.page("/admin/sources").select("[role=status]").text()).startsWith("이미 이 출처를 수집하고 있습니다.");
+		collecting.get(10, TimeUnit.SECONDS);
+
+		assertThat(server.getAllServeEvents()).hasSize(1);
+		assertThat(jdbc.sql("SELECT COUNT(*) FROM item").query(Integer.class).single()).isEqualTo(2);
+	}
+
+	CompletableFuture<HttpResponse<String>> collectInBackground() {
+		return CompletableFuture.supplyAsync(() -> {
+			try {
+				return act("collect");
+			}
+			catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		});
+	}
+
+	void awaitFirstRequest(CompletableFuture<?> collecting) throws Exception {
+		Instant deadline = Instant.now().plusSeconds(10);
+		while (server.getAllServeEvents().isEmpty()) {
+			assertThat(collecting).as("collection ended before reaching the feed").isNotDone();
+			assertThat(Instant.now()).as("feed request did not arrive").isBefore(deadline);
+			Thread.sleep(50);
+		}
 	}
 
 	HttpResponse<String> register(String name, String path, String category) throws Exception {
