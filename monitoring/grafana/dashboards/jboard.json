@@ -98,7 +98,7 @@
       "options": {
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "last"
           ],
           "fields": "",
           "values": false
@@ -115,7 +115,9 @@
             "uid": "prometheus"
           },
           "expr": "sum(rate(jboard_collect_seconds_count{job=\"jboard\",outcome!=\"failed\"}[1h])) / sum(rate(jboard_collect_seconds_count{job=\"jboard\"}[1h]))",
-          "legendFormat": "성공률"
+          "legendFormat": "성공률",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -142,7 +144,7 @@
       "options": {
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "last"
           ],
           "fields": "",
           "values": false
@@ -159,7 +161,9 @@
             "uid": "prometheus"
           },
           "expr": "sum(rate(jboard_collect_seconds_count{job=\"jboard\",outcome=\"not_modified\"}[1h])) / sum(rate(jboard_collect_seconds_count{job=\"jboard\"}[1h]))",
-          "legendFormat": "304"
+          "legendFormat": "304",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -186,7 +190,7 @@
       "options": {
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "last"
           ],
           "fields": "",
           "values": false
@@ -203,7 +207,9 @@
             "uid": "prometheus"
           },
           "expr": "sum(increase(jboard_items_new_total{job=\"jboard\"}[1h]))",
-          "legendFormat": "새 글"
+          "legendFormat": "새 글",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -230,7 +236,7 @@
       "options": {
         "reduceOptions": {
           "calcs": [
-            "lastNotNull"
+            "last"
           ],
           "fields": "",
           "values": false
@@ -247,7 +253,9 @@
             "uid": "prometheus"
           },
           "expr": "(sum(rate(http_server_requests_seconds_count{job=\"jboard\",status=~\"5..\"}[5m])) or vector(0)) / (sum(rate(http_server_requests_seconds_count{job=\"jboard\"}[5m])) > 0)",
-          "legendFormat": "5xx"
+          "legendFormat": "5xx",
+          "instant": true,
+          "range": false
         }
       ]
     },

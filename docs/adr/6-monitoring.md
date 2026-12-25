@@ -47,9 +47,9 @@ related:
 | 대시보드: 서버 응답, 수집 성공률·304 비율·새 글(1시간), HTTP 5xx 비율, 수집 결과 추이, 수집 실패율, 수집 소요 시간 p95·평균, 시간당 새 글, HTTP p95(`/actuator` 제외), HTTP 4xx·5xx 비율, JVM 메모리·스레드·GC, DB 커넥션 | 이슈 #6의 지표 목록 |
 | "서버 응답 없음"은 Grafana 경보: `max(up{job="jboard"}) < 1`이 2분 이어지면 발생. 데이터 없음·조회 오류도 경보. 연락처는 Discord, 주소는 `JBOARD_DISCORD_WEBHOOK_URL`(프로비저닝 파일의 환경 변수 치환) | 앱이 멈추면 앱이 스스로 알릴 수 없음. 로컬 compose에서 앱 컨테이너를 멈추고 약 4분 뒤 Grafana가 Discord 형식 요청을 보내는 것을 확인함 |
 | 반복 간격 52주, 해제 메시지는 보냄 | 상태가 바뀔 때만 알림(MVP 방향 ADR)에 가깝게: 보통은 발생과 해제 한 번씩. Grafana에는 "다시 보내지 않음" 설정이 없어 간격은 유한하고, 장애가 Grafana 내장 Alertmanager의 알림 기록 보존 기간보다 길게 이어지면 다시 보낼 수 있음(보존 기간에서의 동작은 확인하지 않음). 앱 전체가 멈춘 장애에서 드문 재통지는 받아들임 |
-| HTTP 에러율 식은 `(오류 요청률 or vector(0)) / (전체 요청률 > 0)`. 서버 응답 패널은 즉시 조회의 마지막 값 | 오류 시계열이 아직 없으면 0%로, 요청 자체가 없으면 데이터 없음으로 구분. 대상이 사라지면 예전 "정상"이 남지 않고 데이터 없음으로 보임(Codex 1회차 지적) |
+| HTTP 에러율 식은 `(오류 요청률 or vector(0)) / (전체 요청률 > 0)`. 요약(stat) 패널은 모두 즉시 조회의 마지막 값 | 오류 시계열이 아직 없으면 0%로, 요청 자체가 없으면 데이터 없음으로 구분. 대상이 사라지거나 최근 구간에 요청이 없으면 예전 값이 남지 않고 데이터 없음으로 보임(Codex 1·2회차 지적) |
 | `JBOARD_DISCORD_WEBHOOK_URL`이 비면 compose가 시작하지 않음(`${...:?}`). `.env.example`에는 이름만 둠 | Grafana는 빈 Discord 주소에서 프로비저닝이 실패해 시작하지 않음(로컬 compose로 확인). 경보 없이 조용히 도는 대신 배포 때 바로 알아챔 |
-| `MonitoringProvisioningTests`: 대시보드와 경보 식이 고르는 지표가 모두 앱의 `/actuator/prometheus`에 있는지, 모든 선택자가 Prometheus 작업 이름(`job="jboard"`)을 쓰는지, 수집 대상 포트가 `management.server.port`와 같은지 확인 | 지표 이름·포트를 바꿔 대시보드가 조용히 비는 일을 빌드에서 잡음 |
+| `MonitoringProvisioningTests`: 대시보드와 경보 식이 고르는 지표가 모두 앱의 `/actuator/prometheus`에 있는지, 모든 선택자가 Prometheus 작업 이름(`job="jboard"`)을 쓰는지, 수집 대상 포트가 `management.server.port`와 같은지 확인 | 지표 이름·포트를 바꿔 대시보드가 조용히 비는 일을 빌드에서 잡음. `monitoring/`을 테스트 작업 입력으로 등록해 파일만 바뀌어도 다시 검사함 |
 
 남은 위험: Prometheus와 Grafana도 앱과 같은 서버에 있어 서버 전체가 꺼지거나 네트워크가 끊기면 "서버 응답 없음" 경보도 나가지 않는다. 외부 업타임 확인은 배포(#7) 이후에 정한다.
 
