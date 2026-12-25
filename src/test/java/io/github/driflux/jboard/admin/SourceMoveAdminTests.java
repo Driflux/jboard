@@ -19,6 +19,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -146,11 +148,11 @@ class SourceMoveAdminTests {
 		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(200).withBody(fixture())));
 		long id = register("이사한 블로그", "/old.rss");
 		collector.collectIfDue(id);
-		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(429).withHeader("Retry-After", "3600")));
+		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(429).withHeader("Retry-After", "7200")));
 		makeDue(id);
 		collector.collectIfDue(id);
 		Instant waitUntil = nextFetchAt(id);
-		assertThat(waitUntil).isAfter(Instant.now().plus(50, ChronoUnit.MINUTES));
+		assertThat(waitUntil).isAfter(Instant.now().plus(110, ChronoUnit.MINUTES));
 		assertThat(row(id).select(".health").text()).isEqualTo("주소 이전");
 
 		admin.submit("/admin/sources", "form[action$=/accept-move]", Map.of());
@@ -158,6 +160,35 @@ class SourceMoveAdminTests {
 		assertThat(feedUrl(id)).isEqualTo(server.baseUrl() + "/new.rss");
 		assertThat(nextFetchAt(id)).isEqualTo(waitUntil);
 		collector.collectIfDue(id);
+		server.verify(2, getRequestedFor(urlEqualTo("/new.rss")));
+	}
+
+	@Test
+	void approvalIsRefusedWhileTheSourceIsBeingCollected() throws Exception {
+		server.stubFor(get("/old.rss").willReturn(aResponse().withStatus(301).withHeader("Location", "/new.rss")));
+		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(200).withBody(fixture())));
+		long id = register("이사한 블로그", "/old.rss");
+		collector.collectIfDue(id);
+		server.stubFor(get("/new.rss")
+			.willReturn(aResponse().withStatus(429).withHeader("Retry-After", "7200").withFixedDelay(1500)));
+		makeDue(id);
+		CompletableFuture<FeedCollector.Run> collecting = CompletableFuture.supplyAsync(() -> collector.collectIfDue(id));
+		awaitRequests("/new.rss", 2);
+
+		admin.submit("/admin/sources", "form[action$=/accept-move]", Map.of());
+
+		assertThat(admin.page("/admin/sources").select("[role=status]").text())
+			.isEqualTo("새 주소로 바꾸지 못했습니다: 지금 이 출처를 수집하고 있습니다. 잠시 뒤 다시 시도해 주세요.");
+		assertThat(feedUrl(id)).isEqualTo(server.baseUrl() + "/old.rss");
+		assertThat(collecting.get(10, TimeUnit.SECONDS)).isEqualTo(FeedCollector.Run.DONE);
+		Instant waitUntil = nextFetchAt(id);
+		assertThat(waitUntil).isAfter(Instant.now().plus(110, ChronoUnit.MINUTES));
+
+		admin.submit("/admin/sources", "form[action$=/accept-move]", Map.of());
+		collector.collectIfDue(id);
+
+		assertThat(feedUrl(id)).isEqualTo(server.baseUrl() + "/new.rss");
+		assertThat(nextFetchAt(id)).isEqualTo(waitUntil);
 		server.verify(2, getRequestedFor(urlEqualTo("/new.rss")));
 	}
 
@@ -190,6 +221,14 @@ class SourceMoveAdminTests {
 
 	String feedUrl(long id) {
 		return jdbc.sql("SELECT feed_url FROM source WHERE id = ?").param(id).query(String.class).single();
+	}
+
+	void awaitRequests(String path, int count) throws InterruptedException {
+		Instant deadline = Instant.now().plusSeconds(5);
+		while (server.findAll(getRequestedFor(urlEqualTo(path))).size() < count) {
+			assertThat(Instant.now()).as("request %d to %s did not arrive", count, path).isBefore(deadline);
+			Thread.sleep(20);
+		}
 	}
 
 	Instant nextFetchAt(long id) {

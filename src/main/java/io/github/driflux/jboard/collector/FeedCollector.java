@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -67,6 +68,18 @@ public class FeedCollector {
 	public Run collectUnlessWaiting(long sourceId) {
 		return run(sourceId,
 				source -> source.getLifecycle().canCollect() && !source.isWaitingAfterFailure(clock.instant()));
+	}
+
+	public <T> Optional<T> whileNotCollecting(long sourceId, Supplier<T> action) {
+		if (!inFlight.add(sourceId)) {
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(action.get());
+		}
+		finally {
+			inFlight.remove(sourceId);
+		}
 	}
 
 	private Run run(long sourceId, Predicate<Source> allowed) {

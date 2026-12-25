@@ -51,12 +51,12 @@ class SourceAdmin {
 	}
 
 	Map<String, String> acceptMove(long id, String suggestedFeedUrl) {
-		return edit(id, source -> {
+		return collector.whileNotCollecting(id, () -> edit(id, source -> {
 			if (!suggestedFeedUrl.equals(source.getMovedToUrl())) {
 				throw new IllegalStateException("source " + id + " has no move suggestion for the submitted url");
 			}
 			return new SourceForm(source.getName(), source.getSiteUrl(), suggestedFeedUrl, source.getCategory().getName());
-		});
+		})).orElseGet(() -> Map.of("collecting", "지금 이 출처를 수집하고 있습니다. 잠시 뒤 다시 시도해 주세요."));
 	}
 
 	private Map<String, String> edit(long id, Function<Source, SourceForm> formOf) {
