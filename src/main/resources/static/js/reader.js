@@ -1,0 +1,87 @@
+(() => {
+	const wide = window.matchMedia("(min-width: 64rem)");
+	const status = document.getElementById("reader-status");
+
+	const fetchPage = async (url) => {
+		const response = await fetch(url, { headers: { Accept: "text/html" } });
+		if (!response.ok) {
+			throw new Error(`HTTP ${response.status}`);
+		}
+		return new DOMParser().parseFromString(await response.text(), "text/html");
+	};
+
+	const announce = (message) => {
+		status.textContent = "";
+		window.setTimeout(() => {
+			status.textContent = message;
+		}, 50);
+	};
+
+	const appendDays = (fetched) => {
+		const feed = document.getElementById("feed");
+		const more = feed.querySelector(".more");
+		let firstNew = null;
+		for (const day of fetched.querySelectorAll("#feed .day")) {
+			const days = feed.querySelectorAll(".day");
+			const last = days[days.length - 1];
+			const items = [...day.querySelectorAll(".item")];
+			if (last && last.dataset.date === day.dataset.date) {
+				last.querySelector(".items").append(...items);
+			} else {
+				more.before(day);
+			}
+			firstNew ??= items[0];
+		}
+		const nextMore = fetched.querySelector("#feed .more");
+		if (nextMore) {
+			more.replaceWith(nextMore);
+		} else {
+			more.remove();
+		}
+		return firstNew;
+	};
+
+	const loadMore = async (link) => {
+		link.setAttribute("aria-busy", "true");
+		try {
+			const fetched = await fetchPage(link.href);
+			const count = fetched.querySelectorAll("#feed .item").length;
+			const firstNew = appendDays(fetched);
+			announce(`글 ${count}개를 더 불러왔습니다.`);
+			firstNew?.querySelector(wide.matches ? ".to-preview" : ".to-original")?.focus();
+		} catch {
+			window.location.assign(link.href);
+		}
+	};
+
+	const showPreview = async (link) => {
+		try {
+			const fetched = await fetchPage(link.href);
+			const preview = document.getElementById("preview");
+			preview.replaceChildren(...fetched.getElementById("preview").childNodes);
+			document.querySelectorAll(".to-preview[aria-current]").forEach((current) => current.removeAttribute("aria-current"));
+			link.setAttribute("aria-current", "true");
+			window.history.replaceState(null, "", link.href);
+			preview.focus();
+		} catch {
+			window.location.assign(link.href);
+		}
+	};
+
+	document.addEventListener("click", (event) => {
+		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+			return;
+		}
+		const more = event.target.closest(".more a");
+		if (more) {
+			event.preventDefault();
+			loadMore(more);
+			return;
+		}
+		const preview = event.target.closest("a.to-preview");
+		if (preview && wide.matches) {
+			event.preventDefault();
+			showPreview(preview);
+		}
+	});
+})();

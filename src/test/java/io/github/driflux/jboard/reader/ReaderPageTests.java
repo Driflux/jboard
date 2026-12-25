@@ -107,7 +107,7 @@ class ReaderPageTests {
 
 		Document page = get("/?item=" + item);
 
-		assertThat(page.select("script")).isEmpty();
+		assertThat(page.select("script:not([src=/js/reader.js])")).isEmpty();
 		assertThat(page.select("img")).isEmpty();
 		assertThat(page.select("#preview h3").text()).isEqualTo("<script>alert(1)</script>");
 		assertThat(page.select("#preview .summary").text()).isEqualTo("<img src=x onerror=alert(1)>");
@@ -174,6 +174,19 @@ class ReaderPageTests {
 		assertThat(byCategory.select("h1").text()).isEqualTo("카테고리 infra");
 		assertThat(titles(byTag)).containsExactly("스프링 트랜잭션");
 		assertThat(byTag.select("a[aria-current=page]").eachText()).containsExactly("전체", "spring");
+	}
+
+	@Test
+	void enhancementScriptIsDeferredAndAnnouncesThroughStatusRegion() throws Exception {
+		long item = fixtures.item(source, "스프링 트랜잭션", null, NOW);
+		fixtures.item(source, "카프카 컨슈머", null, NOW.minusSeconds(60));
+
+		Document page = get("/?item=" + item);
+
+		assertThat(page.select("script[src=/js/reader.js][defer]")).hasSize(1);
+		assertThat(page.select("main #reader-status[role=status]")).hasSize(1);
+		assertThat(page.select("a.to-preview[aria-current=true]").eachText()).containsExactly("스프링 트랜잭션");
+		assertThat(status("/js/reader.js")).isEqualTo(200);
 	}
 
 	@Test
