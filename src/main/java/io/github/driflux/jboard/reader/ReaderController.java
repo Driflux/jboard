@@ -38,7 +38,7 @@ class ReaderController {
 	@GetMapping("/")
 	String read(@RequestParam Optional<String> q, @RequestParam Optional<Long> category, @RequestParam Optional<Long> tag,
 			@RequestParam Optional<String> cursor, @RequestParam Optional<Long> item, Model model) {
-		Optional<String> query = q.map(String::strip).filter(value -> !value.isEmpty());
+		Optional<String> query = q.map(value -> SearchTerms.bounded(value.strip()).strip()).filter(value -> !value.isEmpty());
 		Optional<FeedCursor> after = cursor.map(token -> FeedCursor.parse(token)
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid cursor")));
 		ReaderState state = new ReaderState(query, category, tag, cursor, item);

@@ -177,8 +177,47 @@ class ReaderPageTests {
 	}
 
 	@Test
-	void malformedCursorIsBadRequest() throws Exception {
+	void malformedParametersAreBadRequest() throws Exception {
 		assertThat(status("/?cursor=abc")).isEqualTo(400);
+		assertThat(status("/?category=abc")).isEqualTo(400);
+		assertThat(status("/?tag=abc")).isEqualTo(400);
+		assertThat(status("/?item=abc")).isEqualTo(400);
+	}
+
+	@Test
+	void searchShownAndKeptIsTheBoundedSearchThatRan() throws Exception {
+		fixtures.item(source, "카프카 컨슈머", null, NOW);
+		String overLong = "가".repeat(SearchTerms.MAX_INPUT_LENGTH) + " 카프카";
+
+		Document page = get("/?q=" + encode(overLong));
+
+		assertThat(page.select("input#q").val()).isEqualTo("가".repeat(SearchTerms.MAX_INPUT_LENGTH));
+		assertThat(page.select("h1").text()).doesNotContain("카프카");
+		assertThat(titles(page)).isEmpty();
+	}
+
+	@Test
+	void changingAFilterKeepsSearchAndOtherFiltersButDropsCursorAndPreview() throws Exception {
+		long infra = fixtures.category("infra");
+		long infraSource = fixtures.source("인프라 블로그", infra);
+		long item = fixtures.item(infraSource, "C++ & 카프카 운영", null, NOW);
+		long tag = fixtures.tag("kafka");
+		fixtures.tagItem(item, tag);
+		IntStream.range(0, ItemFeed.PAGE_SIZE)
+			.forEach(n -> fixtures.tagItem(fixtures.item(infraSource, "C++ & 카프카 " + n, null, NOW.minusSeconds(n + 1)), tag));
+		String q = "C++ & 카프카";
+
+		Document first = get("/?q=" + encode(q) + "&tag=" + tag);
+		Document second = get(first.select(".more a").attr("href") + "&item=" + item);
+		Document filtered = get(second.select(".facet a:containsOwn(infra)").attr("href"));
+
+		assertThat(second.select("input#q").val()).isEqualTo(q);
+		assertThat(filtered.select("input#q").val()).isEqualTo(q);
+		assertThat(filtered.select("input[type=hidden][name=tag]").val()).isEqualTo(String.valueOf(tag));
+		assertThat(filtered.select("input[type=hidden][name=category]").val()).isEqualTo(String.valueOf(infra));
+		assertThat(filtered.select(".facet a:containsOwn(infra)").attr("href")).doesNotContain("cursor=").doesNotContain("item=");
+		assertThat(filtered.select("#preview h3")).isEmpty();
+		assertThat(titles(filtered)).hasSize(ItemFeed.PAGE_SIZE);
 	}
 
 	static java.util.List<String> titles(Document page) {
