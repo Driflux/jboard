@@ -22,6 +22,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 	implementation("org.springframework.boot:spring-boot-starter-flyway")
 	implementation("org.springframework.boot:spring-boot-starter-jdbc")
+	implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("org.flywaydb:flyway-mysql")
 	implementation("io.github.openfeign.querydsl:querydsl-jpa:7.8")
@@ -38,6 +39,7 @@ dependencies {
 	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 	testImplementation("org.testcontainers:testcontainers-mysql")
 	testImplementation("org.wiremock:wiremock-standalone:3.13.2")
+	testImplementation("org.jsoup:jsoup:1.21.2")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

@@ -1,5 +1,7 @@
 package io.github.driflux.jboard.reader;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -16,6 +18,13 @@ public class ItemFeed {
 
 	static final int PAGE_SIZE = 30;
 
+	private static final String SELECT_CARDS = """
+			SELECT i.id, i.title, i.link, i.summary, i.listed_at, s.name AS source_name, c.name AS category_name
+			FROM item i
+			JOIN source s ON s.id = i.source_id
+			JOIN category c ON c.id = s.category_id
+			WHERE TRUE""";
+
 	private final JdbcClient jdbc;
 
 	ItemFeed(JdbcClient jdbc) {
@@ -23,12 +32,7 @@ public class ItemFeed {
 	}
 
 	public FeedPage page(FeedQuery query) {
-		StringBuilder sql = new StringBuilder("""
-				SELECT i.id, i.title, i.link, i.summary, i.listed_at, s.name AS source_name, c.name AS category_name
-				FROM item i
-				JOIN source s ON s.id = i.source_id
-				JOIN category c ON c.id = s.category_id
-				WHERE TRUE""");
+		StringBuilder sql = new StringBuilder(SELECT_CARDS);
 		Map<String, Object> params = new HashMap<>();
 		query.search().ifPresent(search -> {
 			sql.append(" AND MATCH (i.title, i.summary) AGAINST (:search IN BOOLEAN MODE)");
@@ -49,17 +53,20 @@ public class ItemFeed {
 		});
 		sql.append(" ORDER BY i.listed_at DESC, i.id DESC LIMIT :limit");
 		params.put("limit", PAGE_SIZE + 1);
-		List<Row> rows = jdbc.sql(sql.toString())
-			.params(params)
-			.query((rs, rowNum) -> new Row(rs.getLong("id"), rs.getString("title"), rs.getString("link"),
-					rs.getString("summary"), rs.getString("source_name"), rs.getString("category_name"),
-					rs.getObject("listed_at", LocalDateTime.class).toInstant(ZoneOffset.UTC)))
-			.list();
+		List<Row> rows = jdbc.sql(sql.toString()).params(params).query(ItemFeed::row).list();
 		List<Row> page = rows.size() > PAGE_SIZE ? rows.subList(0, PAGE_SIZE) : rows;
-		Map<Long, List<String>> tags = tagsOf(page);
-		List<ItemCard> items = page.stream().map(row -> row.toCard(tags.getOrDefault(row.id(), List.of()))).toList();
 		Optional<FeedCursor> next = rows.size() > PAGE_SIZE ? Optional.of(page.getLast().cursor()) : Optional.empty();
-		return new FeedPage(items, next);
+		return new FeedPage(cards(page), next);
+	}
+
+	public Optional<ItemCard> card(long id) {
+		List<Row> rows = jdbc.sql(SELECT_CARDS + " AND i.id = :id").param("id", id).query(ItemFeed::row).list();
+		return cards(rows).stream().findFirst();
+	}
+
+	private List<ItemCard> cards(List<Row> rows) {
+		Map<Long, List<String>> tags = tagsOf(rows);
+		return rows.stream().map(row -> row.toCard(tags.getOrDefault(row.id(), List.of()))).toList();
 	}
 
 	private Map<Long, List<String>> tagsOf(List<Row> rows) {
@@ -78,6 +85,12 @@ public class ItemFeed {
 			.stream()
 			.collect(Collectors.groupingBy(Map.Entry::getKey,
 					Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+	}
+
+	private static Row row(ResultSet rs, int rowNum) throws SQLException {
+		return new Row(rs.getLong("id"), rs.getString("title"), rs.getString("link"), rs.getString("summary"),
+				rs.getString("source_name"), rs.getString("category_name"),
+				rs.getObject("listed_at", LocalDateTime.class).toInstant(ZoneOffset.UTC));
 	}
 
 	private static LocalDateTime utc(Instant instant) {

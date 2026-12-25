@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${heading})}"></head>
+<body>
+<a class="skip-link" href="#feed">글 목록으로 건너뛰기</a>
+<header class="site-header">
+	<a class="brand" th:href="@{/}">jboard</a>
+	<span class="tagline">백엔드·인프라·미들웨어 기술 글</span>
+</header>
+<div class="reader">
+	<nav class="sidebar" aria-label="검색과 필터">
+		<form class="search" role="search" th:action="@{/}" method="get">
+			<label for="q">글 검색</label>
+			<div class="search-row">
+				<input id="q" name="q" type="search" maxlength="100" autocomplete="off" th:value="${state.q.orElse('')}">
+				<input th:if="${state.category.isPresent()}" type="hidden" name="category" th:value="${state.category.get()}">
+				<input th:if="${state.tag.isPresent()}" type="hidden" name="tag" th:value="${state.tag.get()}">
+				<button type="submit">검색</button>
+			</div>
+		</form>
+		<section class="facet" aria-labelledby="categories-heading">
+			<h2 id="categories-heading">카테고리</h2>
+			<ul>
+				<li><a th:href="${state.withCategory(null)}" th:attr="aria-current=${state.category.isEmpty()} ? 'page' : null">전체</a></li>
+				<li th:each="category : ${categories}">
+					<a th:href="${state.withCategory(category.id)}" th:text="${category.name}"
+					   th:attr="aria-current=${state.category.orElse(null) == category.id} ? 'page' : null">카테고리</a>
+				</li>
+			</ul>
+		</section>
+		<section class="facet" aria-labelledby="tags-heading" th:if="${!tags.isEmpty() or state.tag.isPresent()}">
+			<h2 id="tags-heading">인기 태그</h2>
+			<p th:if="${state.tag.isPresent()}"><a th:href="${state.withTag(null)}">태그 필터 해제</a></p>
+			<ul class="tag-list">
+				<li th:each="tag : ${tags}">
+					<a th:href="${state.withTag(tag.id)}" th:text="${tag.name}"
+					   th:attr="aria-current=${state.tag.orElse(null) == tag.id} ? 'page' : null">태그</a>
+				</li>
+			</ul>
+		</section>
+	</nav>
+	<main id="feed" class="feed" tabindex="-1">
+		<h1 th:text="${heading}">최신 글</h1>
+		<p class="notice" th:if="${searchTooShort}">검색어는 두 글자 이상 입력하세요.</p>
+		<p class="notice" th:if="${!searchTooShort and days.isEmpty()}">표시할 글이 없습니다.</p>
+		<section class="day" th:each="day : ${days}" th:attr="aria-labelledby='day-' + ${day.date},data-date=${day.date}">
+			<h2 th:id="'day-' + ${day.date}"><time th:datetime="${day.date}" th:text="${day.label}">날짜</time></h2>
+			<ol class="items">
+				<li class="item" th:each="entry : ${day.entries}">
+					<article>
+						<h3 class="item-title">
+							<a class="to-preview" th:href="${entry.previewUrl}" th:text="${entry.card.title}">제목</a>
+							<a class="to-original" th:href="${entry.card.link}" th:text="${entry.card.title}">제목</a>
+						</h3>
+						<p class="meta">
+							<span th:text="${entry.card.sourceName}">출처</span>
+							<span aria-hidden="true">·</span>
+							<time th:datetime="${entry.datetime}" th:text="${entry.time}">시각</time>
+						</p>
+					</article>
+				</li>
+			</ol>
+		</section>
+		<p class="more" th:if="${nextUrl != null}"><a th:href="${nextUrl}">더 보기</a></p>
+	</main>
+	<aside id="preview" class="preview" aria-labelledby="preview-heading" tabindex="-1">
+		<h2 id="preview-heading">미리보기</h2>
+		<article th:if="${preview != null}">
+			<h3 th:text="${preview.title}">제목</h3>
+			<p class="meta">
+				<span th:text="${preview.sourceName}">출처</span>
+				<span aria-hidden="true">·</span>
+				<span th:text="${preview.categoryName}">카테고리</span>
+			</p>
+			<p class="summary" th:if="${preview.summary != null}" th:text="${preview.summary}">요약</p>
+			<ul class="tag-list" th:if="${!preview.tags.isEmpty()}" aria-label="태그">
+				<li th:each="name : ${preview.tags}" th:text="${name}">태그</li>
+			</ul>
+			<p><a class="original" th:href="${preview.link}">원문 읽기</a></p>
+		</article>
+		<p class="notice" th:if="${preview == null}">목록에서 글을 고르면 요약이 여기에 나옵니다.</p>
+	</aside>
+</div>
+</body>
+</html>
