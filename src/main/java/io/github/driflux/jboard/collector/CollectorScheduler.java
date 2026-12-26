@@ -3,6 +3,7 @@ package io.github.driflux.jboard.collector;
 import static io.github.driflux.jboard.source.QSource.source;
 
 import com.querydsl.jpa.impl.JPAQueryFactory;
+import io.github.driflux.jboard.source.SourceLifecycle;
 import java.time.Clock;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -37,7 +38,7 @@ public class CollectorScheduler {
 	public void collectDue() {
 		List<Long> due = queryFactory.select(source.id)
 			.from(source)
-			.where(source.nextFetchAt.loe(clock.instant()))
+			.where(source.lifecycle.eq(SourceLifecycle.ACTIVE), source.nextFetchAt.loe(clock.instant()))
 			.orderBy(source.nextFetchAt.asc())
 			.fetch();
 		Semaphore permits = new Semaphore(MAX_CONCURRENT_FETCHES);
@@ -46,7 +47,7 @@ public class CollectorScheduler {
 				executor.submit(() -> {
 					permits.acquireUninterruptibly();
 					try {
-						collector.collect(sourceId);
+						collector.collectIfDue(sourceId);
 					}
 					catch (RuntimeException e) {
 						log.error("collect crashed source={}", sourceId, e);

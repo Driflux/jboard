@@ -141,6 +141,39 @@ a {
 	font-weight: 600;
 }
 
+table {
+	width: 100%;
+	border-collapse: collapse;
+	margin: 1rem 0 2rem;
+}
+
+caption {
+	text-align: left;
+	font-weight: 700;
+	padding-bottom: 0.5rem;
+}
+
+th,
+td {
+	text-align: left;
+	vertical-align: top;
+	padding: 0.5rem;
+	border-bottom: 1px solid var(--border);
+}
+
+.feed-url {
+	display: block;
+	font-weight: 400;
+	font-size: 0.85rem;
+	color: var(--muted);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem;
+}
+
 .reader {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);

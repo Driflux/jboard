@@ -1,0 +1,162 @@
+package io.github.driflux.jboard.admin;
+
+import io.github.driflux.jboard.collector.FeedCollector;
+import io.github.driflux.jboard.source.Category;
+import io.github.driflux.jboard.source.Source;
+import io.github.driflux.jboard.source.SourceType;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import java.time.Instant;
+import java.time.Clock;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
+
+@Service
+class SourceAdmin {
+
+	private final EntityManager entityManager;
+
+	private final TransactionTemplate transactions;
+
+	private final FeedCollector collector;
+
+	private final Clock clock;
+
+	SourceAdmin(EntityManager entityManager, TransactionTemplate transactions, FeedCollector collector, Clock clock) {
+		this.entityManager = entityManager;
+		this.transactions = transactions;
+		this.collector = collector;
+		this.clock = clock;
+	}
+
+	Map<String, String> register(SourceForm form) {
+		return UniqueConflicts.retryingOnce(() -> transactions.execute(status -> {
+			Map<String, String> errors = errorsWithUniqueFeed(form, Optional.empty());
+			if (errors.isEmpty()) {
+				entityManager.persist(new Source(SourceType.RSS, form.name(), form.siteUrl(), form.feedUrl(),
+						category(form.category()), clock.instant()));
+			}
+			return errors;
+		}));
+	}
+
+	Map<String, String> update(long id, SourceForm form) {
+		return UniqueConflicts.retryingOnce(() -> transactions.execute(status -> {
+			Source source = lock(id);
+			Map<String, String> errors = errorsWithUniqueFeed(form, Optional.of(id));
+			if (errors.isEmpty()) {
+				source.edit(form.name(), form.siteUrl(), form.feedUrl(), category(form.category()), clock.instant());
+			}
+			return errors;
+		}));
+	}
+
+	SourceForm form(long id) {
+		return transactions.execute(status -> {
+			Source source = find(id);
+			return new SourceForm(source.getName(), source.getSiteUrl(), source.getFeedUrl(), source.getCategory().getName());
+		});
+	}
+
+	void pause(long id) {
+		change(id, Source::pause);
+	}
+
+	void resume(long id) {
+		change(id, Source::resume);
+	}
+
+	void archive(long id) {
+		change(id, Source::archive);
+	}
+
+	CollectOutcome collectNow(long id) {
+		transactions.executeWithoutResult(status -> requireCollectable(find(id)));
+		return switch (collector.collectUnlessWaiting(id)) {
+			case FeedCollector.Run.Collected collected -> new CollectOutcome.Collected(collected.savedItems());
+			case FeedCollector.Run.Failed failed -> new CollectOutcome.Failed(failed.reason());
+			case FeedCollector.Run.Waiting waiting -> new CollectOutcome.Waiting(waiting.until());
+			case FeedCollector.Run.Busy busy -> new CollectOutcome.InProgress();
+			case FeedCollector.Run.Discarded discarded -> new CollectOutcome.Discarded();
+			case FeedCollector.Run.Skipped skipped -> throw new IllegalStateException("source " + id + " cannot be collected");
+		};
+	}
+
+	private static void requireCollectable(Source source) {
+		if (!source.getLifecycle().canCollect()) {
+			throw new IllegalStateException(source.getLifecycle() + " cannot be collected");
+		}
+	}
+
+	sealed interface CollectOutcome {
+
+		record Collected(long newItems) implements CollectOutcome {
+		}
+
+		record Failed(String error) implements CollectOutcome {
+		}
+
+		record Waiting(Instant until) implements CollectOutcome {
+		}
+
+		record InProgress() implements CollectOutcome {
+		}
+
+		record Discarded() implements CollectOutcome {
+		}
+
+	}
+
+	private void change(long id, Consumer<Source> transition) {
+		transactions.executeWithoutResult(status -> transition.accept(lock(id)));
+	}
+
+	private Source lock(long id) {
+		Source source = entityManager.find(Source.class, id, LockModeType.PESSIMISTIC_WRITE);
+		if (source == null) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+		}
+		return source;
+	}
+
+	private Source find(long id) {
+		Source source = entityManager.find(Source.class, id);
+		if (source == null) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+		}
+		return source;
+	}
+
+	private Map<String, String> errorsWithUniqueFeed(SourceForm form, Optional<Long> self) {
+		Map<String, String> errors = form.errors();
+		if (!errors.containsKey("feedUrl")) {
+			boolean taken = entityManager
+				.createQuery("SELECT s.id FROM Source s WHERE s.feedUrl = :feedUrl", Long.class)
+				.setParameter("feedUrl", form.feedUrl())
+				.getResultStream()
+				.anyMatch(id -> self.map(own -> !own.equals(id)).orElse(true));
+			if (taken) {
+				errors.put("feedUrl", "이미 등록된 피드 주소입니다.");
+			}
+		}
+		return errors;
+	}
+
+	private Category category(String name) {
+		return entityManager.createQuery("SELECT c FROM Category c WHERE c.name = :name", Category.class)
+			.setParameter("name", name)
+			.getResultStream()
+			.findFirst()
+			.orElseGet(() -> {
+				Category created = new Category(name);
+				entityManager.persist(created);
+				return created;
+			});
+	}
+
+}

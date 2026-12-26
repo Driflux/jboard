@@ -49,6 +49,9 @@ public class Source {
 
 	private String lastError;
 
+	@Enumerated(EnumType.STRING)
+	private SourceLifecycle lifecycle = SourceLifecycle.ACTIVE;
+
 	@CreationTimestamp
 	private Instant createdAt;
 
@@ -65,6 +68,34 @@ public class Source {
 		this.feedUrl = feedUrl;
 		this.category = category;
 		this.nextFetchAt = nextFetchAt;
+	}
+
+	public void edit(String name, String siteUrl, String feedUrl, Category category, Instant now) {
+		if (!this.feedUrl.equals(feedUrl)) {
+			this.etag = null;
+			this.lastModified = null;
+			this.nextFetchAt = now;
+		}
+		this.name = name;
+		this.siteUrl = siteUrl;
+		this.feedUrl = feedUrl;
+		this.category = category;
+	}
+
+	public void pause() {
+		this.lifecycle = lifecycle.pause();
+	}
+
+	public void resume() {
+		this.lifecycle = lifecycle.resume();
+	}
+
+	public boolean isWaitingAfterFailure(Instant now) {
+		return consecutiveFailures > 0 && nextFetchAt.isAfter(now);
+	}
+
+	public void archive() {
+		this.lifecycle = lifecycle.archive();
 	}
 
 	public void recordFetched(Instant now, String receivedEtag, String receivedLastModified, Instant next) {
@@ -102,6 +133,22 @@ public class Source {
 
 	public Long getId() {
 		return id;
+	}
+
+	public String getName() {
+		return name;
+	}
+
+	public String getSiteUrl() {
+		return siteUrl;
+	}
+
+	public Category getCategory() {
+		return category;
+	}
+
+	public SourceLifecycle getLifecycle() {
+		return lifecycle;
 	}
 
 	public String getFeedUrl() {
