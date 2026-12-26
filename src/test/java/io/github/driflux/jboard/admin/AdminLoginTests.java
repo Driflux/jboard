@@ -61,6 +61,15 @@ class AdminLoginTests {
 	}
 
 	@Test
+	void loggedInAdminSeesNoLogoutNoticeOnLoginPage() throws Exception {
+		AdminSession admin = new AdminSession(port).loggedIn();
+
+		Document login = admin.page("/admin/login?logout");
+
+		assertThat(login.select("[role=status]")).isEmpty();
+	}
+
+	@Test
 	void loginIssuesNewSessionId() throws Exception {
 		AdminSession admin = new AdminSession(port);
 		admin.page("/admin/login");
