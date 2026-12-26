@@ -12,6 +12,13 @@ class SearchTermsTests {
 	}
 
 	@Test
+	void splitsOnUnicodeWhitespace() {
+		String ideographicSpace = String.valueOf((char) 0x3000);
+		assertThat(SearchTerms.parse("카프카" + ideographicSpace + "컨슈머").orElseThrow().booleanQuery())
+			.isEqualTo("+\"카프카\" +\"컨슈머\"");
+	}
+
+	@Test
 	void dropsBooleanOperatorsAndQuotes() {
 		assertThat(SearchTerms.parse("+ab\"cd -(ef*gh) ~@ <>").orElseThrow().terms()).containsExactly("ab", "cd", "ef", "gh");
 		assertThat(SearchTerms.parse("+\"쿠버\"네티스").orElseThrow().terms()).containsExactly("쿠버", "네티스");

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.driflux.jboard.TestcontainersConfiguration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -130,6 +131,31 @@ class ItemFeedTests {
 		assertThat(card.sourceName()).isEqualTo("인프라 블로그");
 		assertThat(card.categoryName()).isEqualTo("infra");
 		assertThat(card.tags()).containsExactly("iac");
+	}
+
+	@Test
+	void keepsSearchAndFiltersOnNextPage() {
+		long infraSource = fixtures.source("인프라 블로그", infra);
+		long tag = fixtures.tag("kafka");
+		List<Long> matching = new ArrayList<>();
+		for (int n = 0; n < ItemFeed.PAGE_SIZE + 2; n++) {
+			Instant at = NOW.minusSeconds(4L * n);
+			long hit = item(source, "카프카 컨슈머 " + n, null, at);
+			fixtures.tagItem(hit, tag);
+			matching.add(hit);
+			fixtures.tagItem(item(source, "카프카 프로듀서 " + n, null, at.minusSeconds(1)), tag);
+			fixtures.tagItem(item(infraSource, "카프카 컨슈머 " + n, null, at.minusSeconds(2)), tag);
+			item(source, "카프카 컨슈머 " + n, null, at.minusSeconds(3));
+		}
+		Optional<SearchTerms> search = SearchTerms.parse("카프카 컨슈머");
+
+		FeedPage first = feed.page(new FeedQuery(search, Optional.of(backend), Optional.of(tag), Optional.empty()));
+		Optional<FeedCursor> after = FeedCursor.parse(first.next().orElseThrow().token());
+		FeedPage second = feed.page(new FeedQuery(search, Optional.of(backend), Optional.of(tag), after));
+
+		assertThat(ids(first)).containsExactlyElementsOf(matching.subList(0, ItemFeed.PAGE_SIZE));
+		assertThat(ids(second)).containsExactlyElementsOf(matching.subList(ItemFeed.PAGE_SIZE, matching.size()));
+		assertThat(second.next()).isEmpty();
 	}
 
 	FeedPage search(String input) {

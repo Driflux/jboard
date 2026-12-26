@@ -42,7 +42,7 @@ final class FeedLinks {
 			}
 			else if (isTag(tagStart, "script") || isTag(tagStart, "style")) {
 				String closing = isTag(tagStart, "script") ? "</script" : "</style";
-				int rawTextEnd = indexOfIgnoringCase(closing, tagStart + 1);
+				int rawTextEnd = closingTag(closing, tagStart + 1);
 				position = rawTextEnd < 0 ? html.length() : rawTextEnd + closing.length();
 			}
 			else if (isTag(tagStart, "link")) {
@@ -52,6 +52,10 @@ final class FeedLinks {
 					resolve(page, attributes.get("href")).ifPresent(feeds::add);
 				}
 			}
+			else if (opensTag(tagStart)) {
+				position = tagStart + 1;
+				attributes();
+			}
 			else {
 				position = tagStart + 1;
 			}
@@ -60,10 +64,24 @@ final class FeedLinks {
 	}
 
 	private boolean isTag(int tagStart, String name) {
-		int afterName = tagStart + 1 + name.length();
-		return html.regionMatches(true, tagStart + 1, name, 0, name.length())
-				&& (afterName == html.length() || isSpace(html.charAt(afterName)) || html.charAt(afterName) == '/'
-						|| html.charAt(afterName) == '>');
+		return html.regionMatches(true, tagStart + 1, name, 0, name.length()) && endsTagName(tagStart + 1 + name.length());
+	}
+
+	private boolean endsTagName(int index) {
+		return index == html.length() || isSpace(html.charAt(index)) || html.charAt(index) == '/' || html.charAt(index) == '>';
+	}
+
+	private boolean opensTag(int tagStart) {
+		int nameStart = tagStart + 1 < html.length() && html.charAt(tagStart + 1) == '/' ? tagStart + 2 : tagStart + 1;
+		return nameStart < html.length() && isAsciiLetter(html.charAt(nameStart));
+	}
+
+	private int closingTag(String closing, int from) {
+		int index = indexOfIgnoringCase(closing, from);
+		while (index >= 0 && !endsTagName(index + closing.length())) {
+			index = indexOfIgnoringCase(closing, index + 1);
+		}
+		return index;
 	}
 
 	private int indexOfIgnoringCase(String needle, int from) {
@@ -133,6 +151,10 @@ final class FeedLinks {
 		while (position < html.length() && (isSpace(html.charAt(position)) || html.charAt(position) == '/')) {
 			position++;
 		}
+	}
+
+	private static boolean isAsciiLetter(char c) {
+		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 	}
 
 	private static boolean isSpace(char c) {
