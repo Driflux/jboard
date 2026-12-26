@@ -31,11 +31,10 @@ class AdminLoginTests {
 	}
 
 	@Test
-	void publicPagesAndHealthNeedNoLogin() throws Exception {
+	void publicPagesNeedNoLogin() throws Exception {
 		AdminSession anonymous = new AdminSession(port);
 
 		assertThat(anonymous.get("/").statusCode()).isEqualTo(200);
-		assertThat(anonymous.get("/actuator/health").statusCode()).isEqualTo(200);
 		assertThat(anonymous.get("/css/site.css").statusCode()).isEqualTo(200);
 	}
 

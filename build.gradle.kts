@@ -31,6 +31,7 @@ dependencies {
 	annotationProcessor("io.github.openfeign.querydsl:querydsl-apt:7.8:jpa")
 	annotationProcessor("jakarta.persistence:jakarta.persistence-api")
 	runtimeOnly("com.mysql:mysql-connector-j")
+	runtimeOnly("io.micrometer:micrometer-registry-prometheus")
 	testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-flyway-test")

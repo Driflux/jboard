@@ -1,5 +1,6 @@
 package io.github.driflux.jboard.collector;
 
+import io.github.driflux.jboard.collector.CollectMetrics.Outcome;
 import io.github.driflux.jboard.collector.FetchResult.Failed;
 import io.github.driflux.jboard.collector.FetchResult.Fetched;
 import io.github.driflux.jboard.collector.FetchResult.NotModified;
@@ -41,10 +42,12 @@ public class FeedCollector {
 
 	private final TransactionTemplate transactions;
 
+	private final CollectMetrics metrics;
+
 	private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
 
 	FeedCollector(FeedFetcher fetcher, FeedParser parser, ItemStore itemStore, CollectorProperties properties, Clock clock,
-			EntityManager entityManager, TransactionTemplate transactions) {
+			EntityManager entityManager, TransactionTemplate transactions, CollectMetrics metrics) {
 		this.fetcher = fetcher;
 		this.parser = parser;
 		this.itemStore = itemStore;
@@ -52,6 +55,7 @@ public class FeedCollector {
 		this.clock = clock;
 		this.entityManager = entityManager;
 		this.transactions = transactions;
+		this.metrics = metrics;
 	}
 
 	public sealed interface Run {
@@ -114,14 +118,30 @@ public class FeedCollector {
 			if (source == null) {
 				return new Run.Skipped();
 			}
-			return refusal.apply(source).orElseGet(() -> collect(source));
+			return refusal.apply(source).orElseGet(() -> measuredCollect(source));
 		}
 		finally {
 			inFlight.remove(sourceId);
 		}
 	}
 
-	private Run collect(Source source) {
+	private Run measuredCollect(Source source) {
+		long started = System.nanoTime();
+		Outcome outcome = Outcome.FAILED;
+		try {
+			Attempt attempt = collect(source);
+			outcome = attempt.outcome();
+			return attempt.run();
+		}
+		finally {
+			metrics.record(outcome, started);
+		}
+	}
+
+	private record Attempt(Outcome outcome, Run run) {
+	}
+
+	private Attempt collect(Source source) {
 		long sourceId = source.getId();
 		String fetchedFeedUrl = source.getFeedUrl();
 		URI feedUrl;
@@ -140,14 +160,14 @@ public class FeedCollector {
 					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordFetched(now, fetched.validators().etag(),
 							fetched.validators().lastModified(), fetched.movedPermanentlyTo(), schedule.afterSuccess(now)));
 					log.info("collected source={} saved={}", sourceId, saved);
-					return recorded ? new Run.Collected(saved) : new Run.Discarded();
+					return new Attempt(Outcome.FETCHED, recorded ? new Run.Collected(saved) : new Run.Discarded());
 				}
 				case NotModified notModified -> {
 					Instant now = clock.instant();
 					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordNotModified(now, notModified.validators().etag(),
 							notModified.validators().lastModified(), notModified.movedPermanentlyTo(), schedule.afterSuccess(now)));
 					log.info("collected source={} notModified", sourceId);
-					return recorded ? new Run.Collected(0) : new Run.Discarded();
+					return new Attempt(Outcome.NOT_MODIFIED, recorded ? new Run.Collected(0) : new Run.Discarded());
 				}
 				case Failed failed -> {
 					return fail(sourceId, fetchedFeedUrl, failed.reason(), failed.retryAfter());
@@ -163,13 +183,13 @@ public class FeedCollector {
 		}
 	}
 
-	private Run fail(long sourceId, String fetchedFeedUrl, String reason, Optional<Duration> retryAfter) {
+	private Attempt fail(long sourceId, String fetchedFeedUrl, String reason, Optional<Duration> retryAfter) {
 		boolean recorded = update(sourceId, fetchedFeedUrl, s -> {
 			Instant next = schedule.afterFailure(clock.instant(), s.getConsecutiveFailures() + 1, retryAfter);
 			s.recordFailure(reason, next);
 			log.warn("collect failed source={} failures={} next={} reason={}", sourceId, s.getConsecutiveFailures(), next, reason);
 		});
-		return recorded ? new Run.Failed(reason) : new Run.Discarded();
+		return new Attempt(Outcome.FAILED, recorded ? new Run.Failed(reason) : new Run.Discarded());
 	}
 
 	private boolean update(long sourceId, String fetchedFeedUrl, Consumer<Source> change) {

@@ -9,6 +9,7 @@ import java.net.http.HttpResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 
@@ -19,14 +20,27 @@ class HealthEndpointTests {
 	@LocalServerPort
 	int port;
 
-	@Test
-	void healthIsUpWithDatabase() throws Exception {
-		HttpResponse<String> response = HttpClient.newHttpClient().send(
-				HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/health")).build(),
-				HttpResponse.BodyHandlers.ofString());
+	@LocalManagementPort
+	int managementPort;
 
+	@Test
+	void healthIsUpWithDatabaseOnTheManagementPort() throws Exception {
+		HttpResponse<String> response = get(managementPort, "/actuator/health");
+
+		assertThat(managementPort).isNotEqualTo(port);
 		assertThat(response.statusCode()).isEqualTo(200);
 		assertThat(response.body()).contains("\"status\":\"UP\"");
+	}
+
+	@Test
+	void actuatorIsNotServedOnThePublicPort() throws Exception {
+		assertThat(get(port, "/actuator/health").statusCode()).isEqualTo(404);
+		assertThat(get(port, "/actuator/prometheus").statusCode()).isEqualTo(404);
+	}
+
+	static HttpResponse<String> get(int port, String path) throws Exception {
+		return HttpClient.newHttpClient()
+			.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).build(), HttpResponse.BodyHandlers.ofString());
 	}
 
 }
