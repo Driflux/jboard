@@ -43,6 +43,13 @@
 		return firstNew;
 	};
 
+	const markSelected = (links) => {
+		const selected = new URLSearchParams(window.location.search).get("item");
+		links
+			.filter((link) => new URL(link.href).searchParams.get("item") === selected)
+			.forEach((link) => link.setAttribute("aria-current", "true"));
+	};
+
 	const loadMore = async (link) => {
 		if (link.getAttribute("aria-busy") === "true") {
 			return;
@@ -52,7 +59,9 @@
 		try {
 			const fetched = await fetchPage(link.href);
 			const count = fetched.querySelectorAll("#feed .item").length;
+			const titleLinks = [...fetched.querySelectorAll("#feed .to-preview")];
 			const firstNew = appendDays(fetched);
+			markSelected(titleLinks);
 			announce(`글 ${count}개를 더 불러왔습니다.`);
 			if (action === latestAction) {
 				firstNew?.querySelector(wide.matches ? ".to-preview" : ".to-original")?.focus();

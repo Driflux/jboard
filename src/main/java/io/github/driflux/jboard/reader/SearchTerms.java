@@ -23,7 +23,7 @@ public record SearchTerms(List<String> terms) {
 		if (input == null) {
 			return Optional.empty();
 		}
-		List<String> terms = Arrays.stream(withoutOperators(bounded(input)).split("\\s+"))
+		List<String> terms = Arrays.stream(withoutOperators(bounded(input)).split("(?U)\\s+"))
 			.filter(term -> term.codePointCount(0, term.length()) >= MIN_TERM_LENGTH)
 			.distinct()
 			.limit(MAX_TERMS)
