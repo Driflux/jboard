@@ -29,4 +29,16 @@ class AlertConfigurationTests {
 		assertThat(AlertConfiguration.webhookUri("https://discord.com/api/webhooks/1/token")).hasHost("discord.com");
 	}
 
+	@Test
+	void invalidWebhookPortPreventsStartup() {
+		AlertProperties properties = new AlertProperties("https://example.org:65536/webhook", Duration.ofHours(1));
+
+		assertThatThrownBy(() -> new AlertConfiguration().notifier(properties)).isInstanceOf(IllegalStateException.class)
+			.hasNoCause()
+			.satisfies(e -> assertThat(e.getMessage()).doesNotContain("example.org"));
+		assertThatThrownBy(() -> AlertConfiguration.webhookUri("https://example.org:0/webhook"))
+			.isInstanceOf(IllegalStateException.class);
+		assertThat(AlertConfiguration.webhookUri("https://example.org:65535/webhook")).hasPort(65535);
+	}
+
 }

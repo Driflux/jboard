@@ -33,7 +33,13 @@ class AlertConfiguration {
 	static URI webhookUri(String webhook) {
 		return parse(webhook)
 			.filter(uri -> uri.getScheme() != null && WEBHOOK_SCHEMES.contains(uri.getScheme()) && uri.getHost() != null)
+			.filter(AlertConfiguration::hasValidPort)
 			.orElseThrow(() -> new IllegalStateException("jboard.alert.discord-webhook-url is not a valid http(s) URL"));
+	}
+
+	private static boolean hasValidPort(URI uri) {
+		int port = uri.getPort();
+		return port == -1 || (port >= 1 && port <= 65535);
 	}
 
 	private static Optional<URI> parse(String webhook) {

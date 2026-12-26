@@ -6,9 +6,11 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -44,6 +46,17 @@ class DiscordNotifierTests {
 
 		assertThat(new DiscordNotifier(URI.create(server.baseUrl() + "/webhook")).send("알림")).isFalse();
 		assertThat(new DiscordNotifier(URI.create("http://127.0.0.1:9/webhook")).send("알림")).isFalse();
+	}
+
+	@Test
+	void slowWebhookBodyDoesNotBlockCollection() {
+		server.stubFor(post("/webhook")
+			.willReturn(aResponse().withStatus(200).withBody("x".repeat(1024)).withChunkedDribbleDelay(30, 30_000)));
+
+		boolean sent = assertTimeoutPreemptively(Duration.ofSeconds(15),
+				() -> new DiscordNotifier(URI.create(server.baseUrl() + "/webhook")).send("알림"));
+
+		assertThat(sent).isFalse();
 	}
 
 }
