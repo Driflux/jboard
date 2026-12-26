@@ -154,6 +154,33 @@ class HealthThresholdAdminTests {
 	}
 
 	@Test
+	void savedThresholdsKeepEachValueInItsOwnField() throws Exception {
+		long id = register("릴리스 노트", "/releases.atom");
+
+		admin.submit("/admin/health-thresholds", "form.threshold-form",
+				Map.of("unstableFailures", "3", "brokenFailures", "8", "dormantDays", "30"));
+		admin.submit("/admin/sources/" + id + "/health-thresholds", "form.threshold-form",
+				Map.of("unstableFailures", "4", "brokenFailures", "9", "dormantDays", "365"));
+
+		assertThat(jdbc.sql("SELECT unstable_failures, broken_failures, dormant_days FROM health_threshold").query().singleRow())
+			.containsEntry("unstable_failures", 3)
+			.containsEntry("broken_failures", 8)
+			.containsEntry("dormant_days", 30);
+		assertThat(jdbc.sql("SELECT unstable_failures, broken_failures, dormant_days FROM source WHERE id = ?").param(id).query().singleRow())
+			.containsEntry("unstable_failures", 4)
+			.containsEntry("broken_failures", 9)
+			.containsEntry("dormant_days", 365);
+		Document defaults = admin.page("/admin/health-thresholds");
+		assertThat(defaults.select("#unstableFailures").val()).isEqualTo("3");
+		assertThat(defaults.select("#brokenFailures").val()).isEqualTo("8");
+		assertThat(defaults.select("#dormantDays").val()).isEqualTo("30");
+		Document overrides = admin.page("/admin/sources/" + id + "/health-thresholds");
+		assertThat(overrides.select("#unstableFailures").val()).isEqualTo("4");
+		assertThat(overrides.select("#brokenFailures").val()).isEqualTo("9");
+		assertThat(overrides.select("#dormantDays").val()).isEqualTo("365");
+	}
+
+	@Test
 	void unknownSourceIsNotFoundAndAnonymousVisitorIsSentToLogin() throws Exception {
 		assertThat(admin.get("/admin/sources/999999/health-thresholds").statusCode()).isEqualTo(404);
 
