@@ -177,6 +177,22 @@ class ReaderPageTests {
 	}
 
 	@Test
+	void popularTagsAreTheTwentyMostUsedOrderedByItemCount() throws Exception {
+		java.util.List<Long> items = IntStream.rangeClosed(1, 21)
+			.mapToObj(n -> fixtures.item(source, "글 " + n, null, NOW.minusSeconds(n)))
+			.toList();
+		IntStream.rangeClosed(1, 21).forEach(count -> {
+			long tag = fixtures.tag("t%02d".formatted(count));
+			items.subList(0, count).forEach(item -> fixtures.tagItem(item, tag));
+		});
+
+		Document home = get("/");
+
+		assertThat(home.select("nav .tag-list a").eachText())
+			.containsExactlyElementsOf(IntStream.iterate(21, n -> n >= 2, n -> n - 1).mapToObj("t%02d"::formatted).toList());
+	}
+
+	@Test
 	void malformedParametersAreBadRequest() throws Exception {
 		assertThat(status("/?cursor=abc")).isEqualTo(400);
 		assertThat(status("/?category=abc")).isEqualTo(400);
