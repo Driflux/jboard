@@ -113,6 +113,22 @@ class TagRuleAdminTests {
 	}
 
 	@Test
+	void deletingOneRuleKeepsOtherRuleWithSameKeyword() throws Exception {
+		addRule("kafka", "messaging");
+		addRule("kafka", "streaming");
+		long messagingRule = jdbc.sql("SELECT r.id FROM tag_rule r JOIN tag t ON t.id = r.tag_id WHERE t.name = 'messaging'")
+			.query(Long.class)
+			.single();
+
+		HttpResponse<String> deleted = admin.submit("/admin/tag-rules", "tr[data-rule-id=" + messagingRule + "] form", Map.of());
+
+		assertThat(deleted.statusCode()).isEqualTo(302);
+		Document page = admin.page("/admin/tag-rules");
+		assertThat(page.select("tr[data-rule-id] th").eachText()).containsExactly("kafka");
+		assertThat(page.select("tr[data-rule-id] td:eq(1)").eachText()).containsExactly("streaming");
+	}
+
+	@Test
 	void anonymousVisitorCannotManageRules() throws Exception {
 		AdminSession anonymous = new AdminSession(port);
 
