@@ -89,7 +89,7 @@ class SourceAdminTests {
 		assertThat(list.select("[role=status]").text()).contains("‘AWS 아키텍처’ 출처를 등록했습니다.");
 		Element row = list.selectFirst("tr[data-source-id]");
 		assertThat(row.select("th a").text()).isEqualTo("AWS 아키텍처");
-		assertThat(row.select(".lifecycle").text()).isEqualTo("수집 중");
+		assertThat(row.select(".health").text()).isEqualTo("정상");
 		assertThat(row.select("td").get(0).text()).isEqualTo("cloud");
 		assertThat(jdbc.sql("SELECT lifecycle FROM source").query(String.class).single()).isEqualTo("ACTIVE");
 	}
@@ -178,7 +178,7 @@ class SourceAdminTests {
 		act("pause");
 		scheduler.collectDue();
 		assertThat(server.getAllServeEvents()).isEmpty();
-		assertThat(admin.page("/admin/sources").select(".lifecycle").text()).isEqualTo("일시정지");
+		assertThat(admin.page("/admin/sources").select(".health").text()).isEqualTo("일시정지");
 
 		act("resume");
 		LocalDateTime next = jdbc.sql("SELECT next_fetch_at FROM source").query(LocalDateTime.class).single();

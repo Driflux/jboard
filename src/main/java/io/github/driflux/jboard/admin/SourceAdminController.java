@@ -3,12 +3,18 @@ package io.github.driflux.jboard.admin;
 import io.github.driflux.jboard.collector.FeedDiscovery;
 import io.github.driflux.jboard.collector.FeedDiscovery.Result.Found;
 import io.github.driflux.jboard.collector.FeedDiscovery.Result.NotFound;
+import io.github.driflux.jboard.source.SourceHealth;
 import io.github.driflux.jboard.source.SourceLifecycle;
+import io.github.driflux.jboard.source.SourceRow;
+import io.github.driflux.jboard.source.SourceRows;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -24,9 +30,6 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 @RequestMapping("/admin/sources")
 class SourceAdminController {
-
-	static final Map<SourceLifecycle, String> LIFECYCLE_LABELS = Map.of(SourceLifecycle.ACTIVE, "수집 중",
-			SourceLifecycle.PAUSED, "일시정지", SourceLifecycle.ARCHIVED, "보관");
 
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 		.withZone(ZoneId.of("Asia/Seoul"));
@@ -46,9 +49,10 @@ class SourceAdminController {
 	@GetMapping
 	String list(Model model) {
 		List<SourceRow> all = rows.all();
-		model.addAttribute("current", all.stream().filter(row -> row.lifecycle() != SourceLifecycle.ARCHIVED).toList());
+		List<SourceRow> current = all.stream().filter(row -> row.lifecycle() != SourceLifecycle.ARCHIVED).toList();
+		model.addAttribute("current", current);
 		model.addAttribute("archived", all.stream().filter(row -> row.lifecycle() == SourceLifecycle.ARCHIVED).toList());
-		model.addAttribute("labels", LIFECYCLE_LABELS);
+		model.addAttribute("healthCounts", healthCounts(current));
 		model.addAttribute("time", new TimeLabels());
 		return "admin/sources";
 	}
@@ -138,6 +142,15 @@ class SourceAdminController {
 	String conflict(Model model) {
 		model.addAttribute("message", "지금 상태에서는 할 수 없는 작업입니다. 목록을 새로 고쳐 주세요.");
 		return "admin/conflict";
+	}
+
+	private static Map<SourceHealth, Long> healthCounts(List<SourceRow> rows) {
+		Map<SourceHealth, Long> counts = new EnumMap<>(SourceHealth.class);
+		Arrays.stream(SourceHealth.values())
+			.filter(health -> health != SourceHealth.ARCHIVED)
+			.forEach(health -> counts.put(health, 0L));
+		counts.putAll(rows.stream().collect(Collectors.groupingBy(SourceRow::health, Collectors.counting())));
+		return counts;
 	}
 
 	private String form(Model model, SourceForm form, Map<String, String> errors, String action, String title) {

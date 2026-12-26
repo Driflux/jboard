@@ -7,6 +7,11 @@
 	<h1>출처</h1>
 	<p class="notice" role="status" th:if="${message != null}" th:text="${message}">메시지</p>
 	<p><a th:href="@{/admin/sources/new}">출처 등록</a></p>
+	<ul class="health-summary" aria-label="상태별 출처 수">
+		<li th:each="entry : ${healthCounts}" th:attr="data-health=${entry.key}">
+			<span th:text="${entry.key.label()}">정상</span> <strong th:text="${entry.value}">0</strong>
+		</li>
+	</ul>
 	<th:block th:if="${!current.isEmpty()}">
 		<table th:replace="~{admin/source-table :: table(${current}, '출처')}"></table>
 	</th:block>
