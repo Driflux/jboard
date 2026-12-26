@@ -67,7 +67,11 @@
 				firstNew?.querySelector(wide.matches ? ".to-preview" : ".to-original")?.focus();
 			}
 		} catch {
-			window.location.assign(link.href);
+			if (action === latestAction) {
+				window.location.assign(link.href);
+			} else {
+				link.removeAttribute("aria-busy");
+			}
 		}
 	};
 
@@ -83,12 +87,14 @@
 			preview.replaceChildren(...fetched.getElementById("preview").childNodes);
 			document.querySelectorAll(".to-preview[aria-current]").forEach((current) => current.removeAttribute("aria-current"));
 			link.setAttribute("aria-current", "true");
-			window.history.replaceState(null, "", link.href);
+			const address = new URL(link.href);
+			address.searchParams.delete("cursor");
+			window.history.replaceState(null, "", address);
 			if (action === latestAction) {
 				preview.focus();
 			}
 		} catch {
-			if (request === latestPreview) {
+			if (action === latestAction) {
 				window.location.assign(link.href);
 			}
 		}

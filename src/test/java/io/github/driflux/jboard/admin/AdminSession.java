@@ -72,6 +72,7 @@ public class AdminSession {
 		Document page = page(pagePath);
 		var form = page.selectFirst(formSelector);
 		assertThat(form).as("form %s on %s", formSelector, pagePath).isNotNull();
+		assertThat(form.attr("method")).as("method of form %s on %s", formSelector, pagePath).isEqualToIgnoringCase("post");
 		Map<String, String> values = new LinkedHashMap<>();
 		form.select("input[type=hidden]").forEach(input -> values.put(input.attr("name"), input.val()));
 		values.putAll(fields);
