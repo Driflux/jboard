@@ -5,7 +5,6 @@
 <main class="admin narrow">
 	<h1>관리자 로그인</h1>
 	<p class="error" role="alert" th:if="${param.error != null}">아이디 또는 비밀번호가 맞지 않습니다.</p>
-	<p class="notice" role="status" th:if="${param.logout != null}">로그아웃했습니다.</p>
 	<form class="stacked" th:action="@{/admin/login}" method="post">
 		<label for="username">아이디</label>
 		<input id="username" name="username" type="text" autocomplete="username" required>
