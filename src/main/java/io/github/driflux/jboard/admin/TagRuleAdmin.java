@@ -73,15 +73,15 @@ class TagRuleAdmin {
 	}
 
 	private Tag tag(String name) {
-		return entityManager.createQuery("SELECT t FROM Tag t WHERE t.name = :name", Tag.class)
+		Tag existing = entityManager.createQuery("SELECT t FROM Tag t WHERE t.name = :name", Tag.class)
 			.setParameter("name", name)
-			.getResultStream()
-			.findFirst()
-			.orElseGet(() -> {
-				Tag created = new Tag(name);
-				entityManager.persist(created);
-				return created;
-			});
+			.getSingleResultOrNull();
+		if (existing != null) {
+			return existing;
+		}
+		Tag created = new Tag(name);
+		entityManager.persist(created);
+		return created;
 	}
 
 }

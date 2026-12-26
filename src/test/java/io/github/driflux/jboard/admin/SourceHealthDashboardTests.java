@@ -98,6 +98,38 @@ class SourceHealthDashboardTests {
 	}
 
 	@Test
+	void eachSourceReadsItsOwnFailureThresholdsAndFallsBackToTheDefaults() throws Exception {
+		jdbc.sql("UPDATE health_threshold SET unstable_failures = 2, broken_failures = 5").update();
+		long overridden = register("덮어쓴 블로그", "/overridden.rss");
+		long defaulted = register("기본값 블로그", "/defaulted.rss");
+		jdbc.sql("UPDATE source SET unstable_failures = 1, broken_failures = 3 WHERE id = ?").param(overridden).update();
+
+		failTimes(1, overridden, defaulted);
+		assertThat(row(overridden).select(".health").text()).isEqualTo("불안정");
+		assertThat(row(defaulted).select(".health").text()).isEqualTo("정상");
+
+		failTimes(3, overridden, defaulted);
+		assertThat(row(overridden).select(".health").text()).isEqualTo("끊김");
+		assertThat(row(defaulted).select(".health").text()).isEqualTo("불안정");
+	}
+
+	@Test
+	void lastNewItemIsTheLatestItemOfThatSourceOnly() throws Exception {
+		long source = register("가끔 쓰는 블로그", "/sometimes.rss");
+		long other = register("매일 쓰는 블로그", "/daily.rss");
+		int dormantDays = threshold("dormant_days");
+		Instant latest = Instant.now().minus(1, ChronoUnit.DAYS);
+		insertItem(source, latest);
+		insertItem(source, Instant.now().minus(dormantDays + 10, ChronoUnit.DAYS));
+		insertItem(other, Instant.now());
+
+		Element row = row(source);
+		assertThat(row.select(".health").text()).isEqualTo("정상");
+		assertThat(row.select(".last-new-item").text())
+			.isEqualTo(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Seoul")).format(latest));
+	}
+
+	@Test
 	void databaseRejectsThresholdsBelowOneButAllowsAnEmptyOverride() throws Exception {
 		long id = register("블로그", "/blog.rss");
 
@@ -122,6 +154,12 @@ class SourceHealthDashboardTests {
 
 	Element row(long id) throws Exception {
 		return admin.page("/admin/sources").selectFirst("tr[data-source-id=" + id + "]");
+	}
+
+	void failTimes(int failures, long... ids) {
+		for (long id : ids) {
+			jdbc.sql("UPDATE source SET consecutive_failures = ? WHERE id = ?").params(failures, id).update();
+		}
 	}
 
 	void makeDue(long id) {

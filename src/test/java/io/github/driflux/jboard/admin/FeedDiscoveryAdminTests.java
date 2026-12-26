@@ -121,6 +121,39 @@ class FeedDiscoveryAdminTests {
 	}
 
 	@Test
+	void feedLinkThatFailsToFetchReportsItsReason() throws Exception {
+		server.stubFor(get("/blog").willReturn(aResponse().withStatus(200)
+			.withBody("<link rel=\"alternate\" type=\"application/rss+xml\" href=\"/feed.xml\">")));
+		server.stubFor(get("/feed.xml").willReturn(aResponse().withStatus(503)));
+
+		Document page = Jsoup.parse(discover(server.baseUrl() + "/blog").body());
+
+		assertThat(page.select("#discover-error[role=alert]").text())
+			.isEqualTo("피드 링크를 찾았지만 피드로 확인하지 못했습니다: " + server.baseUrl() + "/feed.xml (HTTP 503). 피드 주소를 직접 입력하세요.");
+		assertThat(page.select("#feedUrl").val()).isEmpty();
+	}
+
+	@Test
+	void feedLinksThatAreNotFeedsOrExceedTheBudgetReportEachReason() throws Exception {
+		server.stubFor(get("/blog").willReturn(aResponse().withStatus(200).withBody("""
+				<link rel="alternate" type="application/rss+xml" href="/page.html">
+				<link rel="alternate" type="application/rss+xml" href="/a">
+				<link rel="alternate" type="application/rss+xml" href="/c">""")));
+		server.stubFor(get("/page.html").willReturn(aResponse().withStatus(200).withBody("<html><body>not a feed</body></html>")));
+		server.stubFor(get("/a").willReturn(aResponse().withStatus(301).withHeader("Location", "/a1")));
+		server.stubFor(get("/a1").willReturn(aResponse().withStatus(301).withHeader("Location", "/a2")));
+		server.stubFor(get("/a2").willReturn(aResponse().withStatus(301).withHeader("Location", "/a3")));
+
+		Document page = Jsoup.parse(discover(server.baseUrl() + "/blog").body());
+
+		String base = server.baseUrl();
+		assertThat(page.select("#discover-error").text()).isEqualTo("피드 링크를 찾았지만 피드로 확인하지 못했습니다: " + base
+				+ "/page.html (RSS·Atom으로 읽을 수 없음), " + base + "/a (request budget exhausted: localhost), " + base
+				+ "/c (요청 한도를 다 써서 확인하지 않음). 피드 주소를 직접 입력하세요.");
+		assertThat(server.getAllServeEvents()).hasSize(5);
+	}
+
+	@Test
 	void unreachablePageReportsFetchFailure() throws Exception {
 		server.stubFor(get("/gone").willReturn(aResponse().withStatus(410)));
 
