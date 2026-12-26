@@ -10,6 +10,8 @@ paths:
   - build.gradle.kts
   - src/main/resources/application.properties
   - src/main/java/io/github/driflux/jboard/collector/CollectMetrics.java
+  - src/main/java/io/github/driflux/jboard/alert/**
+  - src/main/resources/db/migration/V6__create_alert_state.sql
 related:
   - docs/adr/20261205-mvp-direction-stack.md
   - docs/adr/2-rss-collector.md
@@ -53,9 +55,28 @@ related:
 
 남은 위험: Prometheus와 Grafana도 앱과 같은 서버에 있어 서버 전체가 꺼지거나 네트워크가 끊기면 "서버 응답 없음" 경보도 나가지 않는다. 외부 업타임 확인은 배포(#7) 이후에 정한다.
 
+## Follow-up (2026-12-26, Discord 알림)
+
+| Decision | Reason |
+|---|---|
+| 알림 전송은 `Notifier` 인터페이스(`send(message)`가 성공 여부를 돌려줌) 뒤에 두고, 구현은 Discord 웹훅 `DiscordNotifier` 하나. 웹훅 주소는 환경 변수 `JBOARD_DISCORD_WEBHOOK_URL`만(`jboard.alert.discord-webhook-url`로 바인딩). 비어 있으면 알림 내용을 로그에만 남김 | 비밀값은 환경 변수로만(R-03). 테스트는 WireMock을 웹훅으로 씀. compose는 Grafana 쪽에서 값이 없으면 시작하지 않으므로 운영에서는 항상 있음. compose 밖 개발 실행은 웹훅 없이도 뜸 |
+| 본문은 `{"content": ..., "allowed_mentions": {"parse": []}}`. 출처 한 줄씩 2,000자 안의 메시지로 묶고(넘치는 줄은 자름), 메시지 하나가 성공할 때마다 그 메시지에 든 출처만 기록함. 실패하면 거기서 멈추고 다음 검사에서 남은 출처만 다시 보냄. 2xx가 아니거나 연결에 실패하거나 응답 전체(헤더와 본문)가 10초 안에 끝나지 않으면 실패. 기한을 넘기면 요청을 취소함. 웹훅 주소는 시작할 때 http(s) 주소인지, 포트를 적었다면 1~65535인지 검사하고, 틀리면 주소를 담지 않은 오류로 시작하지 않음. 로그에 웹훅 주소를 남기지 않음 | Discord 메시지 길이 한도. 앞 메시지가 성공하고 뒤 메시지가 실패해도 이미 알린 출처를 다시 보내지 않음(Codex 1회차 지적). 출처 이름·오류 문구에 `@everyone`이 있어도 멘션이 되지 않음. 웹훅 주소 자체가 비밀값이라 예외·로그에 남지 않게. `HttpRequest.timeout`은 응답 헤더를 받을 때까지만 적용되어, 웹훅이 헤더만 보내고 본문을 끝내지 않으면 같은 스케줄러의 수집과 알림이 함께 멈춤. 수집기(`FeedFetcher`)처럼 `sendAsync`의 응답 전체에 기한을 둠(리뷰 지적, `slowWebhookBodyDoesNotBlockCollection`). `java.net.URI`는 포트 범위를 검사하지 않아 `:65536` 같은 주소가 시작 검사를 통과했음(리뷰 지적) |
+| 상태가 바뀔 때만 알림. 마지막으로 본 상태를 `alert_state(subject, state, digest_pending)`에 저장하고 5분(`jboard.alert.check-interval`)마다 비교함. 대상은 출처(`source:<id>`)와 새 글 흐름(`new-items`) | 재시작해도 같은 상태를 다시 알리지 않음. 출처 행을 지우지 않으므로(보관) 외래 키 없이 문자열 키 하나로 둠 |
+| 출처 상태는 `SourceRows`(#5 판단 규칙)를 그대로 씀. 끊김으로 바뀐 출처는 그 검사에서 한 메시지로 바로 보냄. 보내기에 실패하면 상태를 저장하지 않아 다음 검사에서 다시 보냄 | 대시보드와 알림의 판단이 같음. "끊김 전환 즉시"(MVP 방향 ADR) |
+| 불안정·휴면으로 바뀌면 `digest_pending`만 표시하고, 매일 09:00(Asia/Seoul, `jboard.alert.digest-cron`)에 보냄. 요약 직전에 검사를 한 번 돌려 지금 상태를 기록한 뒤, 기록된 상태가 지금 상태와 같고 표시가 남은 출처만 묶음. 보낸 메시지의 출처만 표시를 지움. 보낼 것이 없으면 보내지 않음 | "불안정·휴면은 하루 요약". 하루 안에 회복한 출처는 빠짐. 마지막 검사와 요약 사이에 불안정에서 휴면으로 바뀐 출처를 다음 날 다시 알리지 않음(Codex 1회차 지적) |
+| 처음 보는 출처는 지금 상태를 기록만 하고, 끊김이면 알리고 불안정·휴면이면 요약 대상. 주소 이전·일시정지·정상으로 바뀌는 것과 회복은 알리지 않음. 보관 출처는 보지 않음 | 이슈 #6의 알림 목록만 보냄. 회복 알림은 범위에 없음 |
+| "새 글 1시간 0건"은 수집 중(`ACTIVE`) 출처가 하나 이상인데 최근 1시간(`jboard.alert.quiet-window`) 동안 저장한 글(`collected_at`)이 없을 때 0건 상태로 바뀌며 한 번 알림. 글이 다시 들어오면 기록만 바꾸고 알리지 않음. 조회는 `EXISTS`와 `item(collected_at)` 인덱스(V6) | 수집할 출처가 없을 때 경보가 울리지 않게. 상태가 바뀔 때만. 5분마다 도는 조회가 글 수에 비례하지 않게 |
+| 검사와 요약은 `@Scheduled`라 수집 스케줄과 같은 스위치(`jboard.collector.scheduling-enabled`)로 켜짐. compose는 `JBOARD_COLLECTOR_SCHEDULING_ENABLED`(기본 `false`)를 앱에 넘김. 첫 검사는 시작하고 검사 간격만큼 뒤 | 수집이 꺼져 있으면 새 글 0건이 당연하므로 알림도 끔. 오래 멈췄다 다시 뜬 직후 첫 수집이 끝나기 전에 "새 글 0건"을 보내지 않게 |
+| "서버 응답 없음"은 앱이 아니라 Grafana 경보(앞 Follow-up) | 앱이 멈추면 앱이 알릴 수 없음 |
+
+완료 기준("출처를 일부러 실패시켜 Discord 알림을 받는다")은 실제 Discord 없이 `DiscordAlertTests`가 확인한다. 404를 내는 출처를 기준값만큼 실제로 수집해 끊김으로 만든 뒤 검사하면 WireMock 웹훅이 메시지 하나를 받고, 다시 검사해도 더 받지 않는다. 실제 Discord 채널 수신은 확인하지 않았다.
+
+남은 위험: 보낸 뒤 기록하기 전에 프로세스가 죽으면 다시 뜬 뒤 같은 알림을 한 번 더 보낼 수 있다(적어도 한 번 전달). 알림을 잃는 쪽보다 낫다고 보고 받아들인다.
+
 ## Rejected alternatives
 
 - **출처 ID를 지표 태그로**: 출처가 늘면 시계열이 늘고, 출처 상태는 관리자 화면이 맡음.
+- **새 글 0건과 출처 끊김도 Grafana 경보로**: 출처 상태는 지표로 내보내지 않기로 했고(출처별 태그 없음), #5의 판단 규칙을 그대로 써야 함. 새 글 0건만 Grafana로 옮기면 알림 경로가 둘로 나뉨.
 - **Alertmanager 컨테이너**: 경보가 하나뿐이라 Grafana 내장 경보로 충분하고 컨테이너가 하나 줄어듦.
 - **공개 포트에서 `/actuator/**`를 Spring Security로 막기**: 설정 실수 하나로 지표가 공개됨. 포트 분리는 네트워크 단에서 막힘.
 
