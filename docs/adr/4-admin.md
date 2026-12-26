@@ -30,6 +30,8 @@ related:
 | `/admin`, `/admin/**`는 `ROLE_ADMIN`, 로그인 화면 `/admin/login`과 나머지 공개 경로는 모두 허용 | 공개 읽기는 로그인 없이(MVP). 관리 경로만 막음 |
 | 계정은 환경변수 `JBOARD_ADMIN_USERNAME`, `JBOARD_ADMIN_PASSWORD_HASH`(BCrypt 해시)로 받아 `InMemoryUserDetailsManager` 하나로 둠. 둘 중 하나가 없거나 해시가 BCrypt 형식(`$2a`/`$2b`/`$2y`, 비용 04~31)이 아니면 앱이 시작하지 않음 | 평문 비밀번호가 환경변수·프로세스 정보에 남지 않음. 설정 누락을 배포 때 바로 알아챔(조용히 로그인이 안 되는 상태를 만들지 않음) |
 | CSRF 보호는 기본값 그대로. 로그아웃은 POST `/admin/logout` | 관리 작업은 모두 POST 폼. 공개 검색 폼은 GET이라 토큰이 붙지 않음(테스트로 확인) |
+| 로그아웃에 성공하면 공개 홈(`/`)으로 감. 로그인 화면에 `?logout` 안내를 두지 않음 | 성공 경로에서 쓰이지 않는 안내였고, 로그인한 관리자가 `/admin/login?logout`을 열어도 "로그아웃했습니다"가 보였음 (리뷰 지적) |
+| 통합 테스트의 폼 제출 도우미(`AdminSession.submit`)는 화면의 폼을 읽어 그 `action`으로 hidden 값과 함께 POST하고, 폼의 `method`가 `post`(대소문자 무시)가 아니면 보내기 전에 실패 | 도우미가 늘 POST를 보내 폼에서 `method`가 빠진 회귀를 폼 자체의 문제로 짚지 못함 (리뷰 지적). 지금은 `method`가 빠지면 Thymeleaf가 CSRF 토큰을 넣지 않아 403으로 간접적으로만 드러남 |
 | 테스트 계정은 `src/test/resources/config/application.properties`(테스트 전용 비밀번호의 해시) | 운영 설정 파일을 건드리지 않고 모든 통합 테스트가 같은 계정을 씀 |
 | `compose.yaml`의 앱 환경변수에 두 값을 넘기고 `.env.example`에 자리를 둠. 해시 만드는 방법은 README(`htpasswd` 대화형 입력) | 해시에 `$`가 있어 `.env`에서는 작은따옴표로 감싸야 함. 비밀번호를 명령행 인자로 넘기면 셸 기록에 남음 (Codex 리뷰 1회차 지적). 환경변수 이름에서 속성으로 바인딩되고 `$`가 그대로 남는 것은 `AdminPropertiesTests`가 확인 |
 
