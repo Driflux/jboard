@@ -5,7 +5,9 @@ import io.github.driflux.jboard.collector.FetchResult.Fetched;
 import io.github.driflux.jboard.collector.FetchResult.NotModified;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -59,18 +61,30 @@ public class FeedDiscovery {
 		if (isFeed(fetched.body(), fetched.uri())) {
 			return new Result.Found(List.of(page.toString()));
 		}
-		List<String> feeds = FeedLinks.in(new String(fetched.body(), StandardCharsets.UTF_8), fetched.uri(), MAX_CANDIDATES)
-			.stream()
-			.filter(candidate -> servesFeed(candidate, budget))
-			.map(URI::toString)
-			.toList();
-		return feeds.isEmpty() ? new Result.NotFound("페이지에서 RSS·Atom 피드 링크를 찾지 못했습니다. 피드 주소를 직접 입력하세요.")
+		List<URI> links = FeedLinks.in(new String(fetched.body(), StandardCharsets.UTF_8), fetched.uri(), MAX_CANDIDATES);
+		if (links.isEmpty()) {
+			return new Result.NotFound("페이지에서 RSS·Atom 피드 링크를 찾지 못했습니다. 피드 주소를 직접 입력하세요.");
+		}
+		List<String> feeds = new ArrayList<>();
+		List<String> rejections = new ArrayList<>();
+		for (URI candidate : links) {
+			rejection(candidate, budget).ifPresentOrElse(reason -> rejections.add(candidate + " (" + reason + ")"),
+					() -> feeds.add(candidate.toString()));
+		}
+		return feeds.isEmpty()
+				? new Result.NotFound("피드 링크를 찾았지만 피드로 확인하지 못했습니다: " + String.join(", ", rejections) + ". 피드 주소를 직접 입력하세요.")
 				: new Result.Found(feeds);
 	}
 
-	private boolean servesFeed(URI candidate, RequestBudget budget) {
-		return budget.remaining() > 0 && fetcher.fetch(candidate, ConditionalHeaders.NONE, budget) instanceof Fetched fetched
-				&& isFeed(fetched.body(), candidate);
+	private Optional<String> rejection(URI candidate, RequestBudget budget) {
+		if (budget.remaining() == 0) {
+			return Optional.of("요청 한도를 다 써서 확인하지 않음");
+		}
+		return switch (fetcher.fetch(candidate, ConditionalHeaders.NONE, budget)) {
+			case Failed failed -> Optional.of(failed.reason());
+			case NotModified notModified -> Optional.of("304");
+			case Fetched fetched -> isFeed(fetched.body(), candidate) ? Optional.empty() : Optional.of("RSS·Atom으로 읽을 수 없음");
+		};
 	}
 
 	private boolean isFeed(byte[] body, URI uri) {

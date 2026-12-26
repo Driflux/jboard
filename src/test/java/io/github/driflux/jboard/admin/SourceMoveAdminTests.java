@@ -7,7 +7,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.github.tomakehurst.wiremock.extension.ResponseDefinitionTransformerV2;
+import com.github.tomakehurst.wiremock.http.ResponseDefinition;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
 import io.github.driflux.jboard.TestcontainersConfiguration;
 import io.github.driflux.jboard.collector.FeedCollector;
 import io.github.driflux.jboard.collector.LoopbackAllowedConfiguration;
@@ -20,6 +23,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,8 +40,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 class SourceMoveAdminTests {
 
+	static final HeldResponse heldResponse = new HeldResponse();
+
 	@RegisterExtension
-	static WireMockExtension server = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
+	static WireMockExtension server = WireMockExtension.newInstance()
+		.options(wireMockConfig().dynamicPort().extensions(heldResponse))
+		.build();
 
 	@LocalServerPort
 	int port;
@@ -169,13 +177,17 @@ class SourceMoveAdminTests {
 		server.stubFor(get("/new.rss").willReturn(aResponse().withStatus(200).withBody(fixture())));
 		long id = register("이사한 블로그", "/old.rss");
 		collector.collectIfDue(id);
-		server.stubFor(get("/new.rss")
-			.willReturn(aResponse().withStatus(429).withHeader("Retry-After", "7200").withFixedDelay(1500)));
+		server.stubFor(get("/new.rss").willReturn(
+				aResponse().withStatus(429).withHeader("Retry-After", "7200").withTransformers(heldResponse.getName())));
 		makeDue(id);
 		CompletableFuture<FeedCollector.Run> collecting = CompletableFuture.supplyAsync(() -> collector.collectIfDue(id));
-		awaitRequests("/new.rss", 2);
-
-		admin.submit("/admin/sources", "form[action$=/accept-move]", Map.of());
+		try {
+			assertThat(heldResponse.arrived.await(5, TimeUnit.SECONDS)).as("collection reached the new address").isTrue();
+			admin.submit("/admin/sources", "form[action$=/accept-move]", Map.of());
+		}
+		finally {
+			heldResponse.released.countDown();
+		}
 
 		assertThat(admin.page("/admin/sources").select("[role=status]").text())
 			.isEqualTo("새 주소로 바꾸지 못했습니다: 지금 이 출처를 수집하고 있습니다. 잠시 뒤 다시 시도해 주세요.");
@@ -223,14 +235,6 @@ class SourceMoveAdminTests {
 		return jdbc.sql("SELECT feed_url FROM source WHERE id = ?").param(id).query(String.class).single();
 	}
 
-	void awaitRequests(String path, int count) throws InterruptedException {
-		Instant deadline = Instant.now().plusSeconds(5);
-		while (server.findAll(getRequestedFor(urlEqualTo(path))).size() < count) {
-			assertThat(Instant.now()).as("request %d to %s did not arrive", count, path).isBefore(deadline);
-			Thread.sleep(20);
-		}
-	}
-
 	Instant nextFetchAt(long id) {
 		return jdbc.sql("SELECT next_fetch_at FROM source WHERE id = ?")
 			.param(id)
@@ -241,6 +245,36 @@ class SourceMoveAdminTests {
 
 	void makeDue(long id) {
 		jdbc.sql("UPDATE source SET next_fetch_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE id = ?").param(id).update();
+	}
+
+	static final class HeldResponse implements ResponseDefinitionTransformerV2 {
+
+		final CountDownLatch arrived = new CountDownLatch(1);
+
+		final CountDownLatch released = new CountDownLatch(1);
+
+		@Override
+		public ResponseDefinition transform(ServeEvent serveEvent) {
+			arrived.countDown();
+			try {
+				released.await(10, TimeUnit.SECONDS);
+			}
+			catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			return serveEvent.getResponseDefinition();
+		}
+
+		@Override
+		public String getName() {
+			return "held-response";
+		}
+
+		@Override
+		public boolean applyGlobally() {
+			return false;
+		}
+
 	}
 
 	static byte[] fixture() throws Exception {

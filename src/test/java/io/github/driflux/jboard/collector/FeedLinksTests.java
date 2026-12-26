@@ -68,6 +68,24 @@ class FeedLinksTests {
 	}
 
 	@Test
+	void scriptEndsOnlyAtClosingScriptTag() {
+		String html = """
+				<script>const s = '</scripture><link rel=alternate type=application/rss+xml href=/fake>';</script>
+				<link rel="alternate" type="application/rss+xml" href="/feed.xml">""";
+
+		assertThat(FeedLinks.in(html, PAGE, 1)).containsExactly(URI.create("https://blog.example.com/feed.xml"));
+	}
+
+	@Test
+	void ignoresLinkMarkupInsideQuotedAttributesOfOtherTags() {
+		String html = """
+				<div data-example="<link rel=alternate type=application/rss+xml href=/fake>"></div>
+				<link rel="alternate" type="application/rss+xml" href="/real">""";
+
+		assertThat(FeedLinks.in(html, PAGE, 1)).containsExactly(URI.create("https://blog.example.com/real"));
+	}
+
+	@Test
 	void stopsScanningOnceLimitIsReached() {
 		String html = """
 				<link rel="alternate" type="application/rss+xml" href="/1.xml">

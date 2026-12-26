@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
@@ -40,7 +41,14 @@ class MonitoringProvisioningTests {
 
 	static final Path APPLICATION_PROPERTIES = Path.of("src/main/resources/application.properties");
 
-	static final Pattern SELECTOR = Pattern.compile("([a-zA-Z_:][a-zA-Z0-9_:]*)\\{([^}]*)}");
+	static final Pattern GROUPING = Pattern.compile("\\b(?:by|without)\\s*\\([^)]*\\)");
+
+	static final Pattern SELECTOR = Pattern.compile("(?<![a-zA-Z0-9_:.])([a-zA-Z_:][a-zA-Z0-9_:]*+)(?:\\{([^}]*)})?(?!\\s*\\()");
+
+	static final Pattern LABEL_MATCHER = Pattern.compile("([a-zA-Z_][a-zA-Z0-9_]*)\\s*(=~|!~|!=|=)\\s*\"([^\"]*)\"");
+
+	static final Set<String> PROMQL_KEYWORDS = Set.of("or", "and", "unless", "on", "ignoring", "group_left", "group_right",
+			"bool", "offset");
 
 	static final Set<String> PROMETHEUS_GENERATED = Set.of("up");
 
@@ -84,7 +92,7 @@ class MonitoringProvisioningTests {
 
 		assertThat(job.get("metrics_path")).isEqualTo("/actuator/prometheus");
 		assertThat(targets).containsExactly("app:" + application.getProperty("management.server.port"));
-		assertThat(queriedSelectors()).allSatisfy(selector -> assertThat(selector[1]).as(selector[0])
+		assertThat(queriedSelectors()).allSatisfy(selector -> assertThat(labelMatchers(selector[1])).as(selector[0])
 			.contains("job=\"" + job.get("job_name") + "\""));
 	}
 
@@ -92,18 +100,32 @@ class MonitoringProvisioningTests {
 		JsonNode dashboard = JsonMapper.builder().build().readTree(Files.readString(DASHBOARD));
 		List<String> expressions = new ArrayList<>(dashboard.findValuesAsString("expr"));
 		Matcher alertExpr = Pattern.compile("expr: (.+)").matcher(Files.readString(ALERTS));
+		int alertExpressions = 0;
 		while (alertExpr.find()) {
 			expressions.add(alertExpr.group(1));
+			alertExpressions++;
 		}
+		assertThat(alertExpressions).as(ALERTS.toString()).isPositive();
 		List<String[]> selectors = new ArrayList<>();
 		for (String expression : expressions) {
-			Matcher matcher = SELECTOR.matcher(expression);
+			Matcher matcher = SELECTOR.matcher(GROUPING.matcher(expression).replaceAll(""));
 			while (matcher.find()) {
-				selectors.add(new String[] { matcher.group(1), matcher.group(2) });
+				if (!PROMQL_KEYWORDS.contains(matcher.group(1))) {
+					selectors.add(new String[] { matcher.group(1), Objects.requireNonNullElse(matcher.group(2), "") });
+				}
 			}
 		}
 		assertThat(selectors).isNotEmpty();
 		return selectors;
+	}
+
+	static List<String> labelMatchers(String labels) {
+		List<String> matchers = new ArrayList<>();
+		Matcher matcher = LABEL_MATCHER.matcher(labels);
+		while (matcher.find()) {
+			matchers.add(matcher.group(1) + matcher.group(2) + "\"" + matcher.group(3) + "\"");
+		}
+		return matchers;
 	}
 
 }
