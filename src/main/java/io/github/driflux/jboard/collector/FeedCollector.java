@@ -16,7 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,20 +58,43 @@ public class FeedCollector {
 		this.metrics = metrics;
 	}
 
-	public enum Run {
+	public sealed interface Run {
 
-		DONE, DISCARDED, BUSY, SKIPPED
+		record Collected(int savedItems) implements Run {
+		}
+
+		record Failed(String reason) implements Run {
+		}
+
+		record Waiting(Instant until) implements Run {
+		}
+
+		record Discarded() implements Run {
+		}
+
+		record Busy() implements Run {
+		}
+
+		record Skipped() implements Run {
+		}
 
 	}
 
 	public Run collectIfDue(long sourceId) {
-		return run(sourceId,
-				source -> source.getLifecycle() == SourceLifecycle.ACTIVE && !source.getNextFetchAt().isAfter(clock.instant()));
+		return run(sourceId, source -> source.getLifecycle() == SourceLifecycle.ACTIVE
+				&& !source.getNextFetchAt().isAfter(clock.instant()) ? Optional.empty() : Optional.of(new Run.Skipped()));
 	}
 
 	public Run collectUnlessWaiting(long sourceId) {
-		return run(sourceId,
-				source -> source.getLifecycle().canCollect() && !source.isWaitingAfterFailure(clock.instant()));
+		return run(sourceId, source -> {
+			if (!source.getLifecycle().canCollect()) {
+				return Optional.of(new Run.Skipped());
+			}
+			if (source.isWaitingAfterFailure(clock.instant())) {
+				return Optional.of(new Run.Waiting(source.getNextFetchAt()));
+			}
+			return Optional.empty();
+		});
 	}
 
 	public <T> Optional<T> whileNotCollecting(long sourceId, Supplier<T> action) {
@@ -86,35 +109,39 @@ public class FeedCollector {
 		}
 	}
 
-	private Run run(long sourceId, Predicate<Source> allowed) {
+	private Run run(long sourceId, Function<Source, Optional<Run>> refusal) {
 		if (!inFlight.add(sourceId)) {
-			return Run.BUSY;
+			return new Run.Busy();
 		}
 		try {
 			Source source = entityManager.find(Source.class, sourceId);
-			if (source == null || !allowed.test(source)) {
-				return Run.SKIPPED;
+			if (source == null) {
+				return new Run.Skipped();
 			}
-			long started = System.nanoTime();
-			Outcome outcome = Outcome.FAILED;
-			try {
-				Collected collected = collect(source);
-				outcome = collected.outcome();
-				return collected.recorded() ? Run.DONE : Run.DISCARDED;
-			}
-			finally {
-				metrics.record(outcome, started);
-			}
+			return refusal.apply(source).orElseGet(() -> measuredCollect(source));
 		}
 		finally {
 			inFlight.remove(sourceId);
 		}
 	}
 
-	private record Collected(Outcome outcome, boolean recorded) {
+	private Run measuredCollect(Source source) {
+		long started = System.nanoTime();
+		Outcome outcome = Outcome.FAILED;
+		try {
+			Attempt attempt = collect(source);
+			outcome = attempt.outcome();
+			return attempt.run();
+		}
+		finally {
+			metrics.record(outcome, started);
+		}
 	}
 
-	private Collected collect(Source source) {
+	private record Attempt(Outcome outcome, Run run) {
+	}
+
+	private Attempt collect(Source source) {
 		long sourceId = source.getId();
 		String fetchedFeedUrl = source.getFeedUrl();
 		URI feedUrl;
@@ -133,14 +160,14 @@ public class FeedCollector {
 					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordFetched(now, fetched.validators().etag(),
 							fetched.validators().lastModified(), fetched.movedPermanentlyTo(), schedule.afterSuccess(now)));
 					log.info("collected source={} saved={}", sourceId, saved);
-					return new Collected(Outcome.FETCHED, recorded);
+					return new Attempt(Outcome.FETCHED, recorded ? new Run.Collected(saved) : new Run.Discarded());
 				}
 				case NotModified notModified -> {
 					Instant now = clock.instant();
 					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordNotModified(now, notModified.validators().etag(),
 							notModified.validators().lastModified(), notModified.movedPermanentlyTo(), schedule.afterSuccess(now)));
 					log.info("collected source={} notModified", sourceId);
-					return new Collected(Outcome.NOT_MODIFIED, recorded);
+					return new Attempt(Outcome.NOT_MODIFIED, recorded ? new Run.Collected(0) : new Run.Discarded());
 				}
 				case Failed failed -> {
 					return fail(sourceId, fetchedFeedUrl, failed.reason(), failed.retryAfter());
@@ -156,12 +183,13 @@ public class FeedCollector {
 		}
 	}
 
-	private Collected fail(long sourceId, String fetchedFeedUrl, String reason, Optional<Duration> retryAfter) {
-		return new Collected(Outcome.FAILED, update(sourceId, fetchedFeedUrl, s -> {
+	private Attempt fail(long sourceId, String fetchedFeedUrl, String reason, Optional<Duration> retryAfter) {
+		boolean recorded = update(sourceId, fetchedFeedUrl, s -> {
 			Instant next = schedule.afterFailure(clock.instant(), s.getConsecutiveFailures() + 1, retryAfter);
 			s.recordFailure(reason, next);
 			log.warn("collect failed source={} failures={} next={} reason={}", sourceId, s.getConsecutiveFailures(), next, reason);
-		}));
+		});
+		return new Attempt(Outcome.FAILED, recorded ? new Run.Failed(reason) : new Run.Discarded());
 	}
 
 	private boolean update(long sourceId, String fetchedFeedUrl, Consumer<Source> change) {

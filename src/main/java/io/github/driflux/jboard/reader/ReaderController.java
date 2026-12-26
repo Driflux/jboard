@@ -41,13 +41,17 @@ class ReaderController {
 		Optional<String> query = q.map(value -> SearchTerms.bounded(value.strip()).strip()).filter(value -> !value.isEmpty());
 		Optional<FeedCursor> after = cursor.map(token -> FeedCursor.parse(token)
 			.orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid cursor")));
-		ReaderState state = new ReaderState(query, category, tag, cursor, item);
+		Optional<Facet> categoryFilter = category.flatMap(id -> facets.categoryName(id).map(name -> new Facet(id, name)));
+		Optional<Facet> tagFilter = tag.flatMap(id -> facets.tagName(id).map(name -> new Facet(id, name)));
+		Optional<Long> knownCategory = categoryFilter.map(Facet::id);
+		Optional<Long> knownTag = tagFilter.map(Facet::id);
+		ReaderState state = new ReaderState(query, knownCategory, knownTag, cursor, item);
 		Optional<SearchTerms> search = query.flatMap(SearchTerms::parse);
 		boolean searchTooShort = query.isPresent() && search.isEmpty();
 		FeedPage page = searchTooShort ? new FeedPage(List.of(), Optional.empty())
-				: feed.page(new FeedQuery(search, category, tag, after));
+				: feed.page(new FeedQuery(search, knownCategory, knownTag, after));
 		model.addAttribute("state", state);
-		model.addAttribute("heading", heading(query, category, tag));
+		model.addAttribute("heading", heading(query, categoryFilter, tagFilter));
 		model.addAttribute("searchTooShort", searchTooShort);
 		model.addAttribute("days", days(page.items(), state));
 		model.addAttribute("nextUrl", page.next().map(next -> state.withCursor(next.token())).orElse(null));
@@ -57,11 +61,11 @@ class ReaderController {
 		return "reader";
 	}
 
-	private String heading(Optional<String> query, Optional<Long> category, Optional<Long> tag) {
+	private static String heading(Optional<String> query, Optional<Facet> category, Optional<Facet> tag) {
 		StringBuilder heading = new StringBuilder();
 		query.ifPresent(value -> heading.append("‘").append(value).append("’ 검색 결과"));
-		category.flatMap(facets::categoryName).ifPresent(name -> append(heading, "카테고리 " + name));
-		tag.flatMap(facets::tagName).ifPresent(name -> append(heading, "태그 " + name));
+		category.ifPresent(facet -> append(heading, "카테고리 " + facet.name()));
+		tag.ifPresent(facet -> append(heading, "태그 " + facet.name()));
 		return heading.isEmpty() ? "최신 글" : heading.toString();
 	}
 

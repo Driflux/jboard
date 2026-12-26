@@ -192,7 +192,7 @@ class SourceMoveAdminTests {
 		assertThat(admin.page("/admin/sources").select("[role=status]").text())
 			.isEqualTo("새 주소로 바꾸지 못했습니다: 지금 이 출처를 수집하고 있습니다. 잠시 뒤 다시 시도해 주세요.");
 		assertThat(feedUrl(id)).isEqualTo(server.baseUrl() + "/old.rss");
-		assertThat(collecting.get(10, TimeUnit.SECONDS)).isEqualTo(FeedCollector.Run.DONE);
+		assertThat(collecting.get(10, TimeUnit.SECONDS)).isInstanceOf(FeedCollector.Run.Failed.class);
 		Instant waitUntil = nextFetchAt(id);
 		assertThat(waitUntil).isAfter(Instant.now().plus(110, ChronoUnit.MINUTES));
 

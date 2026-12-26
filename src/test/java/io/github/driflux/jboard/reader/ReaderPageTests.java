@@ -15,6 +15,8 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -211,6 +213,20 @@ class ReaderPageTests {
 		assertThat(status("/?category=abc")).isEqualTo(400);
 		assertThat(status("/?tag=abc")).isEqualTo(400);
 		assertThat(status("/?item=abc")).isEqualTo(400);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "category", "tag" })
+	void unknownFilterIdIsIgnored(String filter) throws Exception {
+		fixtures.item(source, "스프링 트랜잭션", null, NOW);
+		String unknown = filter + "=" + Long.MAX_VALUE;
+
+		Document page = get("/?" + unknown);
+
+		assertThat(titles(page)).containsExactly("스프링 트랜잭션");
+		assertThat(page.select("h1").text()).isEqualTo("최신 글");
+		assertThat(page.select("input[type=hidden]")).isEmpty();
+		assertThat(page.select("a[href]").eachAttr("href")).allSatisfy(href -> assertThat(href).doesNotContain(unknown));
 	}
 
 	@Test
