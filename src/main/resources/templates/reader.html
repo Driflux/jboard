@@ -49,7 +49,8 @@
 				<li class="item" th:each="entry : ${day.entries}">
 					<article>
 						<h3 class="item-title">
-							<a class="to-preview" th:href="${entry.previewUrl}" th:text="${entry.card.title}">제목</a>
+							<a class="to-preview" th:href="${entry.previewUrl}" th:text="${entry.card.title}"
+							   th:attr="aria-current=${state.item.orElse(null) == entry.card.id} ? 'true' : null">제목</a>
 							<a class="to-original" th:href="${entry.card.link}" th:text="${entry.card.title}">제목</a>
 						</h3>
 						<p class="meta">
@@ -62,6 +63,7 @@
 			</ol>
 		</section>
 		<p class="more" th:if="${nextUrl != null}"><a th:href="${nextUrl}">더 보기</a></p>
+		<p id="reader-status" class="visually-hidden" role="status"></p>
 	</main>
 	<aside id="preview" class="preview" aria-labelledby="preview-heading" tabindex="-1">
 		<h2 id="preview-heading">미리보기</h2>
@@ -81,5 +83,6 @@
 		<p class="notice" th:if="${preview == null}">목록에서 글을 고르면 요약이 여기에 나옵니다.</p>
 	</aside>
 </div>
+<script th:src="@{/js/reader.js}" defer></script>
 </body>
 </html>
