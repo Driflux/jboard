@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('태그 규칙')}"></head>
+<body>
+<header th:replace="~{fragments :: adminHeader}"></header>
+<main class="admin">
+	<h1>태그 규칙</h1>
+	<p>글 제목에 키워드가 있으면(대소문자 무시) 수집할 때 태그를 붙입니다.</p>
+	<p class="notice" role="status" th:if="${message != null}" th:text="${message}">메시지</p>
+	<p class="error" role="alert" th:if="${!errors.isEmpty()}">입력을 확인해 주세요.</p>
+	<form class="stacked rule-form" th:action="@{/admin/tag-rules}" method="post">
+		<label for="keyword">제목 키워드</label>
+		<input id="keyword" name="keyword" type="text" required th:value="${form.keyword}"
+		       th:attr="aria-invalid=${errors.containsKey('keyword')} ? 'true' : null,aria-describedby=${errors.containsKey('keyword')} ? 'keyword-error' : null">
+		<p id="keyword-error" class="error" th:if="${errors.containsKey('keyword')}" th:text="${errors.keyword}">오류</p>
+		<label for="tag">태그</label>
+		<input id="tag" name="tag" type="text" list="tag-options" required th:value="${form.tag}"
+		       th:attr="aria-invalid=${errors.containsKey('tag')} ? 'true' : null,aria-describedby=${errors.containsKey('tag')} ? 'tag-error' : null">
+		<datalist id="tag-options">
+			<option th:each="name : ${tags}" th:value="${name}"></option>
+		</datalist>
+		<p id="tag-error" class="error" th:if="${errors.containsKey('tag')}" th:text="${errors.tag}">오류</p>
+		<button type="submit">규칙 추가</button>
+	</form>
+	<table th:if="${!rules.isEmpty()}" class="rules">
+		<caption>규칙</caption>
+		<thead>
+		<tr>
+			<th scope="col">키워드</th>
+			<th scope="col">태그</th>
+			<th scope="col">작업</th>
+		</tr>
+		</thead>
+		<tbody>
+		<tr th:each="rule : ${rules}" th:attr="data-rule-id=${rule.id}">
+			<th scope="row" th:text="${rule.keyword}">키워드</th>
+			<td th:text="${rule.tag}">태그</td>
+			<td>
+				<form th:action="@{/admin/tag-rules/{id}/delete(id=${rule.id})}" method="post">
+					<button type="submit" th:attr="aria-label=${rule.keyword} + ' → ' + ${rule.tag} + ' 규칙 삭제'">삭제</button>
+				</form>
+			</td>
+		</tr>
+		</tbody>
+	</table>
+	<p class="notice" th:if="${rules.isEmpty()}">규칙이 없습니다.</p>
+</main>
+</body>
+</html>
