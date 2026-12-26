@@ -1,11 +1,10 @@
 package io.github.driflux.jboard.reader;
 
+import static io.github.driflux.jboard.reader.ReaderFixtures.NOW;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.driflux.jboard.TestcontainersConfiguration;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,13 +22,13 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 @SpringBootTest
 class ItemFeedTests {
 
-	static final Instant NOW = Instant.parse("2026-12-20T12:00:00Z");
-
 	@Autowired
 	ItemFeed feed;
 
 	@Autowired
 	JdbcClient jdbc;
+
+	ReaderFixtures fixtures;
 
 	long backend;
 
@@ -39,15 +38,11 @@ class ItemFeedTests {
 
 	@BeforeEach
 	void setUp() {
-		jdbc.sql("DELETE FROM item_tag").update();
-		jdbc.sql("DELETE FROM item").update();
-		jdbc.sql("DELETE FROM tag_rule").update();
-		jdbc.sql("DELETE FROM tag").update();
-		jdbc.sql("DELETE FROM source").update();
-		jdbc.sql("DELETE FROM category").update();
-		backend = category("backend");
-		infra = category("infra");
-		source = source("백엔드 블로그", backend);
+		fixtures = new ReaderFixtures(jdbc);
+		fixtures.clear();
+		backend = fixtures.category("backend");
+		infra = fixtures.category("infra");
+		source = fixtures.source("백엔드 블로그", backend);
 	}
 
 	@Test
@@ -121,11 +116,11 @@ class ItemFeedTests {
 
 	@Test
 	void filtersByCategoryAndTag() {
-		long infraSource = source("인프라 블로그", infra);
+		long infraSource = fixtures.source("인프라 블로그", infra);
 		long backendItem = item(source, "스프링 트랜잭션", null, NOW);
 		long infraItem = item(infraSource, "테라폼 모듈", null, NOW.minusSeconds(60));
-		long tag = tag("iac");
-		jdbc.sql("INSERT INTO item_tag (item_id, tag_id) VALUES (?, ?)").params(infraItem, tag).update();
+		long tag = fixtures.tag("iac");
+		fixtures.tagItem(infraItem, tag);
 
 		FeedPage byCategory = feed.page(new FeedQuery(Optional.empty(), Optional.of(backend), Optional.empty(), Optional.empty()));
 		FeedPage byTag = feed.page(new FeedQuery(Optional.empty(), Optional.empty(), Optional.of(tag), Optional.empty()));
@@ -140,14 +135,16 @@ class ItemFeedTests {
 
 	@Test
 	void keepsSearchAndFiltersOnNextPage() {
-		long infraSource = source("인프라 블로그", infra);
-		long tag = tag("kafka");
+		long infraSource = fixtures.source("인프라 블로그", infra);
+		long tag = fixtures.tag("kafka");
 		List<Long> matching = new ArrayList<>();
 		for (int n = 0; n < ItemFeed.PAGE_SIZE + 2; n++) {
 			Instant at = NOW.minusSeconds(4L * n);
-			matching.add(tagged(item(source, "카프카 컨슈머 " + n, null, at), tag));
-			tagged(item(source, "카프카 프로듀서 " + n, null, at.minusSeconds(1)), tag);
-			tagged(item(infraSource, "카프카 컨슈머 " + n, null, at.minusSeconds(2)), tag);
+			long hit = item(source, "카프카 컨슈머 " + n, null, at);
+			fixtures.tagItem(hit, tag);
+			matching.add(hit);
+			fixtures.tagItem(item(source, "카프카 프로듀서 " + n, null, at.minusSeconds(1)), tag);
+			fixtures.tagItem(item(infraSource, "카프카 컨슈머 " + n, null, at.minusSeconds(2)), tag);
 			item(source, "카프카 컨슈머 " + n, null, at.minusSeconds(3));
 		}
 		Optional<SearchTerms> search = SearchTerms.parse("카프카 컨슈머");
@@ -169,43 +166,8 @@ class ItemFeedTests {
 		return page.items().stream().map(ItemCard::id).toList();
 	}
 
-	long category(String name) {
-		jdbc.sql("INSERT INTO category (name) VALUES (?)").param(name).update();
-		return jdbc.sql("SELECT id FROM category WHERE name = ?").param(name).query(Long.class).single();
-	}
-
-	long tag(String name) {
-		jdbc.sql("INSERT INTO tag (name) VALUES (?)").param(name).update();
-		return jdbc.sql("SELECT id FROM tag WHERE name = ?").param(name).query(Long.class).single();
-	}
-
-	long tagged(long itemId, long tagId) {
-		jdbc.sql("INSERT INTO item_tag (item_id, tag_id) VALUES (?, ?)").params(itemId, tagId).update();
-		return itemId;
-	}
-
-	long source(String name, long categoryId) {
-		String feedUrl = "https://example.com/" + name.hashCode() + "/feed";
-		jdbc.sql("""
-				INSERT INTO source (type, name, site_url, feed_url, category_id, next_fetch_at, consecutive_failures, created_at, updated_at)
-				VALUES ('RSS', ?, 'https://example.com', ?, ?, ?, 0, ?, ?)""")
-			.params(name, feedUrl, categoryId, utc(NOW), utc(NOW), utc(NOW))
-			.update();
-		return jdbc.sql("SELECT id FROM source WHERE feed_url = ?").param(feedUrl).query(Long.class).single();
-	}
-
 	long item(long sourceId, String title, String summary, Instant publishedAt) {
-		String link = "https://example.com/posts/" + System.nanoTime();
-		jdbc.sql("""
-				INSERT INTO item (source_id, guid, guid_hash, link, link_hash, title, summary, published_at, collected_at)
-				VALUES (?, ?, SHA2(?, 256), ?, SHA2(?, 256), ?, ?, ?, ?)""")
-			.params(sourceId, link, link, link, link, title, summary, publishedAt == null ? null : utc(publishedAt), utc(NOW))
-			.update();
-		return jdbc.sql("SELECT id FROM item WHERE link = ?").param(link).query(Long.class).single();
-	}
-
-	static LocalDateTime utc(Instant instant) {
-		return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+		return fixtures.item(sourceId, title, summary, publishedAt);
 	}
 
 }
