@@ -98,7 +98,7 @@ class MetricsEndpointTests {
 
 		String metrics = scrape();
 
-		assertThat(metrics).contains("http_server_requests_seconds_bucket{").contains("uri=\"/\"");
+		assertThat(metrics.lines()).anySatisfy(line -> assertThat(line).startsWith("http_server_requests_seconds_bucket{").contains("uri=\"/\""));
 		assertThat(metrics).contains("jvm_memory_used_bytes{").contains("jvm_threads_live_threads");
 		assertThat(metrics).contains("hikaricp_connections_active{").contains("hikaricp_connections_pending{");
 	}
@@ -128,11 +128,14 @@ class MetricsEndpointTests {
 	static double value(String scrape, String metric, String label) {
 		Matcher matcher = Pattern.compile("^" + metric + "(\\{[^}]*\\})? (\\S+)$", Pattern.MULTILINE).matcher(scrape);
 		double sum = 0;
+		boolean found = false;
 		while (matcher.find()) {
 			if (matcher.group(1) == null ? label.isEmpty() : matcher.group(1).contains(label)) {
 				sum += Double.parseDouble(matcher.group(2));
+				found = true;
 			}
 		}
+		assertThat(found).as(metric + " " + label).isTrue();
 		return sum;
 	}
 
