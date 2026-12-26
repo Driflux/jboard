@@ -36,8 +36,8 @@ class SourceHealthTests {
 
 	@Test
 	void sourceThatNeverHadItemsCountsQuietTimeFromRegistration() {
-		SourceSignals justRegistered = new SourceSignals(SourceLifecycle.ACTIVE, 0, null, RECENT);
-		SourceSignals longEmpty = new SourceSignals(SourceLifecycle.ACTIVE, 0, null, NOW.minus(Duration.ofDays(120)));
+		SourceSignals justRegistered = new SourceSignals(SourceLifecycle.ACTIVE, 0, false, null, RECENT);
+		SourceSignals longEmpty = new SourceSignals(SourceLifecycle.ACTIVE, 0, false, null, NOW.minus(Duration.ofDays(120)));
 
 		assertThat(SourceHealth.of(justRegistered, DEFAULTS, NOW)).isEqualTo(SourceHealth.HEALTHY);
 		assertThat(SourceHealth.of(longEmpty, DEFAULTS, NOW)).isEqualTo(SourceHealth.DORMANT);
@@ -60,11 +60,11 @@ class SourceHealthTests {
 	@Test
 	void perSourceOverridesReplaceOnlyTheValuesTheySet() {
 		HealthThresholds releaseNotes = DEFAULTS.overriddenBy(new Overrides(null, null, 365));
-		SourceSignals quietForHalfAYear = new SourceSignals(SourceLifecycle.ACTIVE, 2, NOW.minus(Duration.ofDays(180)), RECENT);
+		SourceSignals quietForHalfAYear = new SourceSignals(SourceLifecycle.ACTIVE, 2, false, NOW.minus(Duration.ofDays(180)), RECENT);
 
 		assertThat(releaseNotes).isEqualTo(new HealthThresholds(2, 5, 365));
 		assertThat(SourceHealth.of(quietForHalfAYear, releaseNotes, NOW)).isEqualTo(SourceHealth.UNSTABLE);
-		assertThat(SourceHealth.of(new SourceSignals(SourceLifecycle.ACTIVE, 0, NOW.minus(Duration.ofDays(180)), RECENT),
+		assertThat(SourceHealth.of(new SourceSignals(SourceLifecycle.ACTIVE, 0, false, NOW.minus(Duration.ofDays(180)), RECENT),
 				releaseNotes, NOW)).isEqualTo(SourceHealth.HEALTHY);
 	}
 
@@ -72,12 +72,24 @@ class SourceHealthTests {
 	void brokenWinsWhenTheUnstableThresholdIsNotBelowTheBrokenOne() {
 		HealthThresholds noUnstableStep = DEFAULTS.overriddenBy(new Overrides(3, 3, null));
 
-		assertThat(SourceHealth.of(new SourceSignals(SourceLifecycle.ACTIVE, 3, RECENT, RECENT), noUnstableStep, NOW))
+		assertThat(SourceHealth.of(new SourceSignals(SourceLifecycle.ACTIVE, 3, false, RECENT, RECENT), noUnstableStep, NOW))
 			.isEqualTo(SourceHealth.BROKEN);
 	}
 
+	@Test
+	void permanentRedirectMarksAMoveBelowFailuresAndAboveDormancy() {
+		Instant quiet = NOW.minus(Duration.ofDays(400));
+
+		assertThat(SourceHealth.of(new SourceSignals(SourceLifecycle.ACTIVE, 0, true, quiet, RECENT), DEFAULTS, NOW))
+			.isEqualTo(SourceHealth.MOVED);
+		assertThat(SourceHealth.of(new SourceSignals(SourceLifecycle.ACTIVE, 2, true, RECENT, RECENT), DEFAULTS, NOW))
+			.isEqualTo(SourceHealth.UNSTABLE);
+		assertThat(SourceHealth.of(new SourceSignals(SourceLifecycle.PAUSED, 0, true, RECENT, RECENT), DEFAULTS, NOW))
+			.isEqualTo(SourceHealth.PAUSED);
+	}
+
 	static SourceHealth health(SourceLifecycle lifecycle, int failures, Instant lastNewItemAt) {
-		return SourceHealth.of(new SourceSignals(lifecycle, failures, lastNewItemAt, RECENT), DEFAULTS, NOW);
+		return SourceHealth.of(new SourceSignals(lifecycle, failures, false, lastNewItemAt, RECENT), DEFAULTS, NOW);
 	}
 
 }

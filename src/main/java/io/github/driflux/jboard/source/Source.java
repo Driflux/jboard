@@ -8,7 +8,9 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.ManyToOne;
+import java.net.URI;
 import java.time.Instant;
+import java.util.Optional;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -20,6 +22,8 @@ public class Source {
 	private static final int MAX_LAST_MODIFIED_LENGTH = 64;
 
 	private static final int MAX_ERROR_LENGTH = 1000;
+
+	private static final int MAX_FEED_URL_LENGTH = 768;
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -49,6 +53,8 @@ public class Source {
 
 	private String lastError;
 
+	private String movedToUrl;
+
 	@Enumerated(EnumType.STRING)
 	private SourceLifecycle lifecycle = SourceLifecycle.ACTIVE;
 
@@ -72,9 +78,13 @@ public class Source {
 
 	public void edit(String name, String siteUrl, String feedUrl, Category category, Instant now) {
 		if (!this.feedUrl.equals(feedUrl)) {
+			boolean followsObservedMove = feedUrl.equals(movedToUrl);
 			this.etag = null;
 			this.lastModified = null;
-			this.nextFetchAt = now;
+			if (!(followsObservedMove && isWaitingAfterFailure(now))) {
+				this.nextFetchAt = now;
+			}
+			this.movedToUrl = null;
 		}
 		this.name = name;
 		this.siteUrl = siteUrl;
@@ -98,23 +108,28 @@ public class Source {
 		this.lifecycle = lifecycle.archive();
 	}
 
-	public void recordFetched(Instant now, String receivedEtag, String receivedLastModified, Instant next) {
+	public void recordFetched(Instant now, String receivedEtag, String receivedLastModified, Optional<URI> movedPermanentlyTo,
+			Instant next) {
 		this.etag = fitsOrNull(receivedEtag, MAX_ETAG_LENGTH);
 		this.lastModified = fitsOrNull(receivedLastModified, MAX_LAST_MODIFIED_LENGTH);
-		recordSuccess(now, next);
+		recordSuccess(now, movedPermanentlyTo, next);
 	}
 
-	public void recordNotModified(Instant now, String receivedEtag, String receivedLastModified, Instant next) {
+	public void recordNotModified(Instant now, String receivedEtag, String receivedLastModified,
+			Optional<URI> movedPermanentlyTo, Instant next) {
 		if (receivedEtag != null) {
 			this.etag = fitsOrNull(receivedEtag, MAX_ETAG_LENGTH);
 		}
 		if (receivedLastModified != null) {
 			this.lastModified = fitsOrNull(receivedLastModified, MAX_LAST_MODIFIED_LENGTH);
 		}
-		recordSuccess(now, next);
+		recordSuccess(now, movedPermanentlyTo, next);
 	}
 
-	private void recordSuccess(Instant now, Instant next) {
+	private void recordSuccess(Instant now, Optional<URI> movedPermanentlyTo, Instant next) {
+		this.movedToUrl = movedPermanentlyTo.map(URI::toString)
+			.filter(url -> url.length() <= MAX_FEED_URL_LENGTH && !url.equals(feedUrl))
+			.orElse(null);
 		this.consecutiveFailures = 0;
 		this.lastSuccessAt = now;
 		this.lastError = null;
@@ -177,6 +192,10 @@ public class Source {
 
 	public String getLastError() {
 		return lastError;
+	}
+
+	public String getMovedToUrl() {
+		return movedToUrl;
 	}
 
 }

@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -92,6 +93,18 @@ public class FeedCollector {
 		});
 	}
 
+	public <T> Optional<T> whileNotCollecting(long sourceId, Supplier<T> action) {
+		if (!inFlight.add(sourceId)) {
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(action.get());
+		}
+		finally {
+			inFlight.remove(sourceId);
+		}
+	}
+
 	private Run run(long sourceId, Function<Source, Optional<Run>> refusal) {
 		if (!inFlight.add(sourceId)) {
 			return new Run.Busy();
@@ -125,14 +138,14 @@ public class FeedCollector {
 					int saved = itemStore.saveNew(source, parser.parse(fetched.body(), feedUrl), clock.instant());
 					Instant now = clock.instant();
 					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordFetched(now, fetched.validators().etag(),
-							fetched.validators().lastModified(), schedule.afterSuccess(now)));
+							fetched.validators().lastModified(), fetched.movedPermanentlyTo(), schedule.afterSuccess(now)));
 					log.info("collected source={} saved={}", sourceId, saved);
 					return recorded ? new Run.Collected(saved) : new Run.Discarded();
 				}
 				case NotModified notModified -> {
 					Instant now = clock.instant();
 					boolean recorded = update(sourceId, fetchedFeedUrl, s -> s.recordNotModified(now, notModified.validators().etag(),
-							notModified.validators().lastModified(), schedule.afterSuccess(now)));
+							notModified.validators().lastModified(), notModified.movedPermanentlyTo(), schedule.afterSuccess(now)));
 					log.info("collected source={} notModified", sourceId);
 					return recorded ? new Run.Collected(0) : new Run.Discarded();
 				}

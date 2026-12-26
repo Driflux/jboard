@@ -161,7 +161,8 @@ td {
 	border-bottom: 1px solid var(--border);
 }
 
-.feed-url {
+.feed-url,
+.moved-to {
 	display: block;
 	font-weight: 400;
 	font-size: 0.85rem;

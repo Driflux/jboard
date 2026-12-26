@@ -103,6 +103,14 @@ class SourceAdminController {
 		return "redirect:/admin/sources";
 	}
 
+	@PostMapping("/{id}/accept-move")
+	String acceptMove(@PathVariable long id, @RequestParam String feedUrl, RedirectAttributes redirect) {
+		Map<String, String> errors = admin.acceptMove(id, feedUrl);
+		redirect.addFlashAttribute("message", errors.isEmpty() ? "피드 주소를 새 주소로 바꿨습니다."
+				: "새 주소로 바꾸지 못했습니다: " + String.join(" ", errors.values()));
+		return "redirect:/admin/sources";
+	}
+
 	@PostMapping("/{id}/pause")
 	String pause(@PathVariable long id, RedirectAttributes redirect) {
 		admin.pause(id);

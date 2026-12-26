@@ -21,6 +21,7 @@
 		<th scope="row">
 			<a th:href="@{/admin/sources/{id}/edit(id=${row.id})}" th:text="${row.name}">이름</a>
 			<span class="feed-url" th:text="${row.feedUrl}">피드</span>
+			<span class="moved-to" th:if="${row.movedToUrl != null}">새 주소로 영구 이동: <span th:text="${row.movedToUrl}">새 주소</span></span>
 		</th>
 		<td th:text="${row.categoryName}">카테고리</td>
 		<td class="health" th:attr="data-health=${row.health}" th:text="${row.health.label()}">상태</td>
@@ -30,6 +31,10 @@
 		<td class="failures" th:text="${row.consecutiveFailures}">0</td>
 		<td class="last-error" th:text="${row.lastError ?: '없음'}">오류</td>
 		<td class="actions">
+			<form th:if="${row.movedToUrl != null}" th:action="@{/admin/sources/{id}/accept-move(id=${row.id})}" method="post">
+				<input type="hidden" name="feedUrl" th:value="${row.movedToUrl}">
+				<button type="submit" th:attr="aria-label=${row.name} + ' 피드 주소를 새 주소로 변경'">새 주소로 변경</button>
+			</form>
 			<form th:if="${row.lifecycle.canCollect()}" th:action="@{/admin/sources/{id}/collect(id=${row.id})}" method="post">
 				<button type="submit" th:attr="aria-label=${row.name} + ' 지금 수집'">지금 수집</button>
 			</form>
