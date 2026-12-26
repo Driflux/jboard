@@ -61,8 +61,14 @@ public class NewItemsAlert {
 		return recent ? Flow.FLOWING : Flow.QUIET;
 	}
 
-	private static String describe(Duration window) {
-		return window.toMinutesPart() == 0 ? window.toHours() + "시간" : window.toMinutes() + "분";
+	static String describe(Duration window) {
+		if (window.toSecondsPart() != 0) {
+			return window.toSeconds() + "초";
+		}
+		if (window.toMinutesPart() != 0) {
+			return window.toMinutes() + "분";
+		}
+		return window.toHours() + "시간";
 	}
 
 }
