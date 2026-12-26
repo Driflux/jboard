@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -137,6 +138,29 @@ class ItemFeedTests {
 		assertThat(card.tags()).containsExactly("iac");
 	}
 
+	@Test
+	void keepsSearchAndFiltersOnNextPage() {
+		long infraSource = source("인프라 블로그", infra);
+		long tag = tag("kafka");
+		List<Long> matching = new ArrayList<>();
+		for (int n = 0; n < ItemFeed.PAGE_SIZE + 2; n++) {
+			Instant at = NOW.minusSeconds(4L * n);
+			matching.add(tagged(item(source, "카프카 컨슈머 " + n, null, at), tag));
+			tagged(item(source, "카프카 프로듀서 " + n, null, at.minusSeconds(1)), tag);
+			tagged(item(infraSource, "카프카 컨슈머 " + n, null, at.minusSeconds(2)), tag);
+			item(source, "카프카 컨슈머 " + n, null, at.minusSeconds(3));
+		}
+		Optional<SearchTerms> search = SearchTerms.parse("카프카 컨슈머");
+
+		FeedPage first = feed.page(new FeedQuery(search, Optional.of(backend), Optional.of(tag), Optional.empty()));
+		Optional<FeedCursor> after = FeedCursor.parse(first.next().orElseThrow().token());
+		FeedPage second = feed.page(new FeedQuery(search, Optional.of(backend), Optional.of(tag), after));
+
+		assertThat(ids(first)).containsExactlyElementsOf(matching.subList(0, ItemFeed.PAGE_SIZE));
+		assertThat(ids(second)).containsExactlyElementsOf(matching.subList(ItemFeed.PAGE_SIZE, matching.size()));
+		assertThat(second.next()).isEmpty();
+	}
+
 	FeedPage search(String input) {
 		return feed.page(new FeedQuery(SearchTerms.parse(input), Optional.empty(), Optional.empty(), Optional.empty()));
 	}
@@ -153,6 +177,11 @@ class ItemFeedTests {
 	long tag(String name) {
 		jdbc.sql("INSERT INTO tag (name) VALUES (?)").param(name).update();
 		return jdbc.sql("SELECT id FROM tag WHERE name = ?").param(name).query(Long.class).single();
+	}
+
+	long tagged(long itemId, long tagId) {
+		jdbc.sql("INSERT INTO item_tag (item_id, tag_id) VALUES (?, ?)").params(itemId, tagId).update();
+		return itemId;
 	}
 
 	long source(String name, long categoryId) {
