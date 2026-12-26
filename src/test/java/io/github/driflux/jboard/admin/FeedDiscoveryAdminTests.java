@@ -163,10 +163,15 @@ class FeedDiscoveryAdminTests {
 	}
 
 	@Test
-	void anonymousVisitorCannotTriggerDiscovery() throws Exception {
-		HttpResponse<String> response = new AdminSession(port).post("/admin/sources/discover", Map.of("url", server.baseUrl()));
+	void anonymousVisitorWithValidCsrfTokenCannotTriggerDiscovery() throws Exception {
+		AdminSession anonymous = new AdminSession(port);
+		String csrf = anonymous.page("/admin/login").select("form.stacked input[name=_csrf]").val();
 
-		assertThat(response.statusCode()).isEqualTo(403);
+		HttpResponse<String> response = anonymous.post("/admin/sources/discover", Map.of("_csrf", csrf, "url", server.baseUrl()));
+
+		assertThat(csrf).isNotBlank();
+		assertThat(response.statusCode()).isEqualTo(302);
+		assertThat(response.headers().firstValue("Location")).hasValueSatisfying(l -> assertThat(l).endsWith("/admin/login"));
 		assertThat(server.getAllServeEvents()).isEmpty();
 	}
 
