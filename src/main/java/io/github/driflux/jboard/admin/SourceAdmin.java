@@ -76,25 +76,15 @@ class SourceAdmin {
 	}
 
 	CollectOutcome collectNow(long id) {
-		long before = transactions.execute(status -> {
-			requireCollectable(find(id));
-			return itemCount(id);
-		});
-		FeedCollector.Run run = collector.collectUnlessWaiting(id);
-		return transactions.execute(status -> {
-			Source source = find(id);
-			return switch (run) {
-				case BUSY -> new CollectOutcome.InProgress();
-				case DISCARDED -> new CollectOutcome.Discarded();
-				case SKIPPED -> {
-					requireCollectable(source);
-					yield new CollectOutcome.Waiting(source.getNextFetchAt());
-				}
-				case DONE -> Optional.ofNullable(source.getLastError())
-					.<CollectOutcome>map(CollectOutcome.Failed::new)
-					.orElseGet(() -> new CollectOutcome.Collected(itemCount(id) - before));
-			};
-		});
+		transactions.executeWithoutResult(status -> requireCollectable(find(id)));
+		return switch (collector.collectUnlessWaiting(id)) {
+			case FeedCollector.Run.Collected collected -> new CollectOutcome.Collected(collected.savedItems());
+			case FeedCollector.Run.Failed failed -> new CollectOutcome.Failed(failed.reason());
+			case FeedCollector.Run.Waiting waiting -> new CollectOutcome.Waiting(waiting.until());
+			case FeedCollector.Run.Busy busy -> new CollectOutcome.InProgress();
+			case FeedCollector.Run.Discarded discarded -> new CollectOutcome.Discarded();
+			case FeedCollector.Run.Skipped skipped -> throw new IllegalStateException("source " + id + " cannot be collected");
+		};
 	}
 
 	private static void requireCollectable(Source source) {
@@ -140,12 +130,6 @@ class SourceAdmin {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND);
 		}
 		return source;
-	}
-
-	private long itemCount(long sourceId) {
-		return entityManager.createQuery("SELECT COUNT(i) FROM Item i WHERE i.source.id = :id", Long.class)
-			.setParameter("id", sourceId)
-			.getSingleResult();
 	}
 
 	private Map<String, String> errorsWithUniqueFeed(SourceForm form, Optional<Long> self) {
