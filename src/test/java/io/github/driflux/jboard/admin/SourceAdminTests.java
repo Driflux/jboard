@@ -1,6 +1,7 @@
 package io.github.driflux.jboard.admin;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -11,14 +12,17 @@ import io.github.driflux.jboard.TestcontainersConfiguration;
 import io.github.driflux.jboard.collector.CollectorScheduler;
 import io.github.driflux.jboard.collector.FeedCollector;
 import io.github.driflux.jboard.collector.LoopbackAllowedConfiguration;
+import jakarta.persistence.EntityManager;
 import java.io.InputStream;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -26,12 +30,14 @@ import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Import({ TestcontainersConfiguration.class, LoopbackAllowedConfiguration.class })
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
@@ -51,6 +57,15 @@ class SourceAdminTests {
 
 	@Autowired
 	FeedCollector collector;
+
+	@Autowired
+	EntityManager entityManager;
+
+	@Autowired
+	TransactionTemplate transactions;
+
+	@Autowired
+	Clock clock;
 
 	AdminSession admin;
 
@@ -113,6 +128,36 @@ class SourceAdminTests {
 		assertThat(response.statusCode()).isEqualTo(302);
 		assertThat(admin.page("/admin/sources").select("[role=status]").text()).isEqualTo("수집했습니다. 새 글 2개.");
 		assertThat(jdbc.sql("SELECT COUNT(*) FROM item").query(Integer.class).single()).isEqualTo(2);
+	}
+
+	@Test
+	void collectNowReportsOnlyItemsItsOwnRunSaved() throws Exception {
+		server.stubFor(get("/feed.rss").willReturn(aResponse().withStatus(200)
+			.withHeader("ETag", "\"v1\"")
+			.withBody(fixture("aws-architecture-blog.rss"))));
+		server.stubFor(get("/feed.rss").atPriority(1)
+			.withHeader("If-None-Match", equalTo("\"v1\""))
+			.willReturn(aResponse().withStatus(304)));
+		register("AWS 아키텍처", "/feed.rss", "cloud");
+		long id = sourceId();
+		CountDownLatch manualReachedCollector = new CountDownLatch(1);
+		CountDownLatch scheduledFinished = new CountDownLatch(1);
+		FeedCollector pausing = Mockito.spy(collector);
+		Mockito.doAnswer(call -> {
+			manualReachedCollector.countDown();
+			assertThat(scheduledFinished.await(10, TimeUnit.SECONDS)).isTrue();
+			return call.callRealMethod();
+		}).when(pausing).collectUnlessWaiting(id);
+		SourceAdmin manual = new SourceAdmin(entityManager, transactions, pausing, clock);
+
+		CompletableFuture<SourceAdmin.CollectOutcome> collecting = CompletableFuture.supplyAsync(() -> manual.collectNow(id));
+		assertThat(manualReachedCollector.await(10, TimeUnit.SECONDS)).isTrue();
+		collector.collectIfDue(id);
+		assertThat(jdbc.sql("SELECT COUNT(*) FROM item").query(Integer.class).single()).isEqualTo(2);
+		scheduledFinished.countDown();
+
+		assertThat(collecting.get(10, TimeUnit.SECONDS)).isEqualTo(new SourceAdmin.CollectOutcome.Collected(0));
+		assertThat(server.getAllServeEvents()).extracting(event -> event.getResponse().getStatus()).containsExactlyInAnyOrder(200, 304);
 	}
 
 	@Test
@@ -263,7 +308,7 @@ class SourceAdminTests {
 		CompletableFuture<HttpResponse<String>> collecting = collectInBackground();
 		awaitFirstRequest(collecting);
 
-		assertThat(collector.collectIfDue(sourceId())).isEqualTo(FeedCollector.Run.BUSY);
+		assertThat(collector.collectIfDue(sourceId())).isEqualTo(new FeedCollector.Run.Busy());
 		act("collect");
 		assertThat(admin.page("/admin/sources").select("[role=status]").text()).startsWith("이미 이 출처를 수집하고 있습니다.");
 		collecting.get(10, TimeUnit.SECONDS);
