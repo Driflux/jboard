@@ -60,6 +60,10 @@ public class FeedFetcher {
 	}
 
 	public FetchResult fetch(URI feedUrl, ConditionalHeaders validators) {
+		return fetch(feedUrl, validators, RequestBudget.of(limits.maxRedirects() + 1));
+	}
+
+	FetchResult fetch(URI feedUrl, ConditionalHeaders validators, RequestBudget budget) {
 		long deadline = System.nanoTime() + limits.totalTimeout().toNanos();
 		URI target = feedUrl;
 		for (int redirects = 0;; redirects++) {
@@ -68,6 +72,9 @@ public class FeedFetcher {
 				Optional<String> rejection = rejection(target, deadline);
 				if (rejection.isPresent()) {
 					return Failed.of(rejection.get());
+				}
+				if (!budget.take()) {
+					return Failed.of("request budget exhausted: " + target.getHost());
 				}
 				response = send(request(target, validators), deadline);
 			}
@@ -173,7 +180,7 @@ public class FeedFetcher {
 	private FetchResult outcome(HttpResponse<byte[]> response) {
 		int status = response.statusCode();
 		return switch (status) {
-			case 200 -> new Fetched(response.body(), validators(response));
+			case 200 -> new Fetched(response.body(), validators(response), response.uri());
 			case 304 -> new NotModified(validators(response));
 			case 429, 503 -> new Failed("HTTP " + status, response.headers().firstValue("Retry-After").flatMap(this::retryAfter));
 			default -> Failed.of("HTTP " + status);
