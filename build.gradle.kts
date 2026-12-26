@@ -48,4 +48,5 @@ dependencies {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	inputs.dir("monitoring").withPathSensitivity(PathSensitivity.RELATIVE)
 }

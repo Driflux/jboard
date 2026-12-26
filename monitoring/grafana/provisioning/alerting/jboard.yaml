@@ -1,0 +1,55 @@
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: discord
+    receivers:
+      - uid: jboard-discord
+        type: discord
+        settings:
+          url: $JBOARD_DISCORD_WEBHOOK_URL
+          use_discord_username: false
+        disableResolveMessage: false
+
+policies:
+  - orgId: 1
+    receiver: discord
+    group_by: ["alertname"]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 52w
+
+groups:
+  - orgId: 1
+    name: jboard
+    folder: jboard
+    interval: 1m
+    rules:
+      - uid: jboard-app-down
+        title: jboard 서버 응답 없음
+        condition: C
+        for: 2m
+        noDataState: Alerting
+        execErrState: Alerting
+        annotations:
+          summary: Prometheus가 2분 넘게 jboard 관리 포트에서 지표를 가져오지 못했습니다.
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: max(up{job="jboard"})
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: lt
+                    params: [1]

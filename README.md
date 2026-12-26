@@ -15,3 +15,11 @@
 - `JBOARD_ADMIN_PASSWORD_HASH`: 비밀번호의 BCrypt 해시. `htpasswd -nBC 12 "" | tr -d ':\n'`을 실행하고 비밀번호를 입력해 만듭니다(비밀번호를 명령행 인자로 넘기면 셸 기록에 남습니다)
 
 해시에는 `$`가 들어 있어 `.env`에서는 작은따옴표로 감쌉니다.
+
+## 모니터링
+
+`docker compose up`이 앱과 함께 Prometheus와 Grafana를 띄웁니다. 대시보드, 데이터 소스, 경보는 `monitoring/`의 파일로 프로비저닝됩니다.
+
+- Grafana: `http://127.0.0.1:3000`(서버 안에서만 열림). 계정은 `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD`
+- 앱 지표와 헬스 체크는 관리 포트 8081의 `/actuator/prometheus`, `/actuator/health`에 있고 호스트에 열지 않습니다
+- `JBOARD_DISCORD_WEBHOOK_URL`: Discord 채널 웹훅 주소. 비어 있으면 `docker compose`가 시작하지 않습니다. 저장소에 올리지 않습니다
