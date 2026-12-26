@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${title})}"></head>
+<body>
+<header th:replace="~{fragments :: adminHeader}"></header>
+<main class="admin">
+	<h1 th:text="${title}">상태 기준값</h1>
+	<p class="notice" role="status" th:if="${message != null}" th:text="${message}">메시지</p>
+	<p th:if="${defaults == null}">모든 출처에 쓰는 전체 기본값입니다. 출처마다 목록의 ‘기준값’에서 덮어쓸 수 있습니다.</p>
+	<p th:if="${defaults != null}"
+	   th:text="|비워 둔 값은 전체 기본값(불안정 ${defaults.unstableFailures()}회, 끊김 ${defaults.brokenFailures()}회, 휴면 ${defaults.dormantDays()}일)을 씁니다.|">
+		비워 둔 값은 전체 기본값을 씁니다.</p>
+	<p class="error" role="alert" th:if="${!errors.isEmpty()}">입력을 확인해 주세요.</p>
+	<form class="stacked threshold-form" th:action="${action}" method="post">
+		<label for="unstableFailures">불안정: 연속 실패 횟수</label>
+		<input id="unstableFailures" name="unstableFailures" type="number" min="1" max="100" inputmode="numeric" th:value="${form.unstableFailures}"
+		       th:required="${defaults == null}" th:placeholder="${defaults?.unstableFailures()}"
+		       th:attr="aria-invalid=${errors.containsKey('unstableFailures')} ? 'true' : null,aria-describedby=${errors.containsKey('unstableFailures')} ? 'unstableFailures-error' : null">
+		<p id="unstableFailures-error" class="error" th:if="${errors.containsKey('unstableFailures')}" th:text="${errors.unstableFailures}">오류</p>
+		<label for="brokenFailures">끊김: 연속 실패 횟수</label>
+		<input id="brokenFailures" name="brokenFailures" type="number" min="1" max="100" inputmode="numeric" th:value="${form.brokenFailures}"
+		       th:required="${defaults == null}" th:placeholder="${defaults?.brokenFailures()}"
+		       th:attr="aria-invalid=${errors.containsKey('brokenFailures')} ? 'true' : null,aria-describedby=${errors.containsKey('brokenFailures')} ? 'brokenFailures-error' : null">
+		<p id="brokenFailures-error" class="error" th:if="${errors.containsKey('brokenFailures')}" th:text="${errors.brokenFailures}">오류</p>
+		<label for="dormantDays">휴면: 새 글이 없는 일수</label>
+		<input id="dormantDays" name="dormantDays" type="number" min="1" max="3650" inputmode="numeric" th:value="${form.dormantDays}"
+		       th:required="${defaults == null}" th:placeholder="${defaults?.dormantDays()}"
+		       th:attr="aria-invalid=${errors.containsKey('dormantDays')} ? 'true' : null,aria-describedby=${errors.containsKey('dormantDays')} ? 'dormantDays-error' : null">
+		<p id="dormantDays-error" class="error" th:if="${errors.containsKey('dormantDays')}" th:text="${errors.dormantDays}">오류</p>
+		<button type="submit">저장</button>
+	</form>
+	<p><a th:href="@{/admin/sources}">출처 목록으로</a></p>
+</main>
+</body>
+</html>
